@@ -1,0 +1,9 @@
+# Rust
+/target/
+**/target/
+*.pdb
+
+# Minecraft: nunca enviar
+*.jar
+.minecraft/
+assets/minecraft/
