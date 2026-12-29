@@ -163,9 +163,13 @@ pub fn hitbox_size(entity: &Entity) -> (f32, f32) {
 /// The entity's hitbox relative to `origin` (zero for world positions),
 /// subtracted in f64 so the box keeps its precision far from 0,0.
 pub fn hitbox_bounds(entity: &Entity, origin: glam::IVec3) -> (Vec3, Vec3) {
-    let (x, y, z) = entity.pos.to_blocks();
+    hitbox_bounds_at(entity, entity.smoothed_position().into(), origin)
+}
+
+/// The same box with the entity's feet at `feet`: where its model is drawn in this frame.
+pub fn hitbox_bounds_at(entity: &Entity, feet: glam::DVec3, origin: glam::IVec3) -> (Vec3, Vec3) {
     let (width, height) = hitbox_size(entity);
-    let center = (glam::DVec3::new(x, y, z) - origin.as_dvec3()).as_vec3();
+    let center = (feet - origin.as_dvec3()).as_vec3();
     let half = Vec3::new(width / 2.0, 0.0, width / 2.0);
     (center - half, center + half + Vec3::Y * height)
 }

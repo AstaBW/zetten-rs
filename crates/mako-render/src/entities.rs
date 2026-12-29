@@ -2487,6 +2487,7 @@ impl EntityMesh {
         tip: f32,
         color: Color,
         far: f32,
+        sneaking: bool,
     ) {
         let (right, up) = axes;
         let grow = (far / 16.0).clamp(1.0, 2.5);
@@ -2500,6 +2501,10 @@ impl EntityMesh {
             (2.0, -11.0, -6.0, 6.0, 0.0, [color[0], color[1], color[2]]),
         ];
         for (layer, alpha) in [(Layer::SeeThrough, 72.0 / 255.0), (Layer::DepthOnly, 1.0)] {
+            // Quem está agachado nunca aparece através da parede, como o nome.
+            if sneaking && layer == Layer::SeeThrough {
+                continue;
+            }
             for (half, top, bottom, wide, point, [r, g, b]) in shapes {
                 let ink = [r, g, b, alpha];
                 let shaft = [

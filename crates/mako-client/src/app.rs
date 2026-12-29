@@ -9331,7 +9331,14 @@ impl App {
                     Some(tag_draw(line, (right, up), &tag.name_layout, flags, style));
             }
             if let Some(color) = self.zetten.mush.arrows.get(&uuid) {
-                mesh.team_arrow(line, (right, up), -5.0, rgb(*color), distance.sqrt());
+                mesh.team_arrow(
+                    line,
+                    (right, up),
+                    -5.0,
+                    rgb(*color),
+                    distance.sqrt(),
+                    sneaking,
+                );
             }
         }
         self.push_own_name_tag(mesh, (right, up));
@@ -10239,6 +10246,20 @@ impl App {
         }
     }
 
+    /// A caixa no lugar em que o corpo é desenhado neste quadro, e não no último que o servidor mandou.
+    /// Como no 1.8.9, quem está invisível não mostra a caixa.
+    fn shown_hitbox(&self, id: i32, entity: &Entity, origin: IVec3) -> Option<(Vec3, Vec3)> {
+        if entity.is_invisible() {
+            return None;
+        }
+        let t = self.animator.partial();
+        let feet = self
+            .animator
+            .get(id)
+            .map_or_else(|| entity.smoothed_position().into(), |m| m.sample(t).exact);
+        Some(debug_screen::hitbox_bounds_at(entity, feet, origin))
+    }
+
     fn push_debug_boxes(&self, boxes: &mut Boxes) {
         let origin = boxes.origin();
         // Whole blocks, so this f32 subtraction is exact.
@@ -10267,11 +10288,13 @@ impl App {
         let by_mod = !mako_mods::MAKO_EXTRAS && self.mods.hitbox.is_some();
         if self.hitboxes || by_mod {
             let colors = self.mods.hitbox.unwrap_or_default();
-            for (_, entity) in self.world.entities.iter() {
+            for (id, entity) in self.world.entities.iter() {
                 if colors.players_only && !matches!(entity.kind, EntityKind::Player { .. }) {
                     continue;
                 }
-                let (min, max) = debug_screen::hitbox_bounds(entity, origin);
+                let Some((min, max)) = self.shown_hitbox(*id, entity, origin) else {
+                    continue;
+                };
                 let color = colors.color(&entity.kind);
                 boxes.wire(min, max, rgba(color >> 8, (color & 0xff) as f32 / 255.0));
             }
@@ -15026,6 +15049,35 @@ mod tests {
         assert!((hand - expected).length() < 1e-6);
         let raw = app.world.entities.get(5).unwrap().pos.to_blocks();
         assert!((f64::from(hand.x) - raw.0).abs() > 0.01);
+    }
+
+    #[test]
+    fn zetten_the_hitbox_follows_the_drawn_body_and_hides_the_invisible() {
+        let mut app = zoom_app();
+        app.world = demo_world();
+        let from = mako_world::FixedPos {
+            x: 32 * 10,
+            y: 32 * 70,
+            z: 32 * 10,
+        };
+        let to = mako_world::FixedPos { x: 32 * 12, ..from };
+        let player = EntityKind::Player { uuid: 5 };
+        app.world.entities.spawn(5, Entity::new(player, from, 0, 0));
+        app.animator.track(&app.world.entities);
+        app.world.entities.teleport(5, to, 64, 0, true);
+        for _ in 0..4 {
+            app.animator.advance(0.03, &app.world.entities);
+            let body = app.animator.get(5).unwrap().sample(app.animator.partial());
+            let entity = app.world.entities.get(5).unwrap();
+            let (min, max) = app.shown_hitbox(5, entity, IVec3::ZERO).unwrap();
+            let middle = (min + max) / 2.0;
+            assert!((middle.x - body.position.x).abs() < 1e-4);
+            assert!((middle.z - body.position.z).abs() < 1e-4);
+            assert!((min.y - body.position.y).abs() < 1e-4);
+        }
+        app.world.entities.set_flags(5, 0x20);
+        let entity = app.world.entities.get(5).unwrap();
+        assert!(app.shown_hitbox(5, entity, IVec3::ZERO).is_none());
     }
 
     fn waypoint_app(dir: &std::path::Path) -> App {

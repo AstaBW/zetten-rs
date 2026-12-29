@@ -3856,7 +3856,7 @@ fn own_nametag_scene(renderer: &mut Renderer, font: &BitmapFont, textured: bool)
     if std::env::var_os("ZETTEN_FOTO_SETA").is_some() {
         let anchor = mako_render::name_tag_anchor(feet, false);
         let color = mako_render::rgb(0xff5555);
-        mesh.team_arrow(anchor, (Vec3::NEG_X, Vec3::Y), -5.0, color, 4.0);
+        mesh.team_arrow(anchor, (Vec3::NEG_X, Vec3::Y), -5.0, color, 4.0, false);
     }
 }
 
