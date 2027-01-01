@@ -83,7 +83,7 @@ const fn item(id: &'static str, slot: Slot, name: &'static str) -> Item {
 }
 
 /// Os itens de `CosmeticCatalog.java`, na mesma ordem.
-pub static ITEMS: [Item; 46] = [
+pub static ITEMS: [Item; 49] = [
     item("cape_white_girl", Slot::Cape, "White Girl"),
     item("cape_natsuki", Slot::Cape, "Natsuki"),
     item("cape_clover", Slot::Cape, "Clover"),
@@ -98,6 +98,7 @@ pub static ITEMS: [Item; 46] = [
     item("cape_red_cloud", Slot::Cape, "Nuvem Vermelha"),
     item("cape_greed", Slot::Cape, "Avareza"),
     item("cape_spain", Slot::Cape, "Espanha"),
+    item("cape_zetten", Slot::Cape, "Capa 絶天"),
     item("cape_custom", Slot::Cape, "Capa Personalizada"),
     item("wings_black", Slot::Wings, "Asas de Dragão"),
     item("wings_angel", Slot::Wings, "Asas de Anjo"),
@@ -117,6 +118,8 @@ pub static ITEMS: [Item; 46] = [
     item("aura_wind", Slot::Aura, "Aura de Vento"),
     item("aura_feather", Slot::Aura, "Aura de Pena"),
     item("aura_heart", Slot::Aura, "Aura de Coração"),
+    item("aura_sakura", Slot::Aura, "Aura de Sakura"),
+    item("aura_shadow", Slot::Aura, "Aura de Sombra"),
     item("badge", Slot::Badge, "Ícone ZETTEN"),
     item("badge_tiktok", Slot::Badge, "Ícone TikTok"),
     item("badge_youtube", Slot::Badge, "Ícone YouTube"),
@@ -576,14 +579,15 @@ impl Store {
 pub mod sheet {
     use super::*;
 
-    pub const SIDE: u32 = 2048;
+    pub const WIDTH: u32 = 2048;
+    pub const HEIGHT: u32 = LIGHTS + 512;
     const CELL: u32 = 256;
-    const COLUMNS: u32 = SIDE / CELL;
-    /// Onde começam as luzes e as fotos pequenas.
-    const LIGHTS: u32 = 1536;
+    const COLUMNS: u32 = WIDTH / CELL;
+    /// Onde começam as luzes e as fotos pequenas: embaixo da última linha de fotos.
+    const LIGHTS: u32 = (ITEMS.len() as u32).div_ceil(COLUMNS) * CELL;
     const SMALL: u32 = 64;
     const SMALL_X: u32 = 1152;
-    const SMALL_COLUMNS: u32 = (SIDE - SMALL_X) / SMALL;
+    const SMALL_COLUMNS: u32 = (WIDTH - SMALL_X) / SMALL;
 
     /// Um pedaço da folha: canto e lados, em pixels.
     pub type Part = [u32; 4];
@@ -610,12 +614,12 @@ pub mod sheet {
 
     /// O pedaço em frações da folha, meio pixel para dentro para o vizinho não vazar.
     pub fn region([x, y, w, h]: Part) -> [f32; 4] {
-        let side = SIDE as f32;
+        let (width, height) = (WIDTH as f32, HEIGHT as f32);
         [
-            (x as f32 + 0.5) / side,
-            (y as f32 + 0.5) / side,
-            ((x + w) as f32 - 0.5) / side,
-            ((y + h) as f32 - 0.5) / side,
+            (x as f32 + 0.5) / width,
+            (y as f32 + 0.5) / height,
+            ((x + w) as f32 - 0.5) / width,
+            ((y + h) as f32 - 0.5) / height,
         ]
     }
 
@@ -629,7 +633,7 @@ pub mod sheet {
     }
 
     fn paint(folder: &Path) -> Image {
-        let mut sheet = crate::zetten_capes::blank((SIDE, SIDE));
+        let mut sheet = crate::zetten_capes::blank((WIDTH, HEIGHT));
         let lights: [(Part, &[u8]); 4] = [
             (DISC, include_bytes!("../assets/zetten/disc.png")),
             (RING, include_bytes!("../assets/zetten/ring.png")),
@@ -643,7 +647,7 @@ pub mod sheet {
             // As luzes são brancas: a cor também vale onde são transparentes, para a borda não escurecer.
             let [x, y, w, h] = part;
             for line in y..y + h {
-                let start = ((line * SIDE + x) * 4) as usize;
+                let start = ((line * WIDTH + x) * 4) as usize;
                 for pixel in sheet.rgba[start..start + (w * 4) as usize].chunks_exact_mut(4) {
                     pixel[..3].fill(255);
                 }
@@ -799,7 +803,7 @@ mod tests {
         }
         assert_eq!(parts.len(), 4 + ITEMS.len() * 2);
         for (n, a) in parts.iter().enumerate() {
-            assert!(a[0] + a[2] <= sheet::SIDE && a[1] + a[3] <= sheet::SIDE);
+            assert!(a[0] + a[2] <= sheet::WIDTH && a[1] + a[3] <= sheet::HEIGHT);
             for b in &parts[n + 1..] {
                 let apart = a[0] + a[2] <= b[0]
                     || b[0] + b[2] <= a[0]

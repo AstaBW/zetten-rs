@@ -51,7 +51,7 @@ pub struct PlayerDraw<'a> {
     pub bed: Option<[f32; 2]>,
     /// Quantas flechas estão espetadas, e a semente do lugar delas.
     pub arrows: (u8, i32),
-    pub tags: [Option<TagDraw<'a>>; 2],
+    pub tags: [Option<TagDraw<'a>>; 3],
 }
 
 impl PlayerDraw<'_> {
@@ -81,7 +81,7 @@ impl PlayerDraw<'_> {
             lamp: [1.0; 3],
             bed: None,
             arrows: (0, 0),
-            tags: [None; 2],
+            tags: [None; 3],
         }
     }
 
@@ -606,6 +606,7 @@ mod tests {
                         badge: false.into(),
                         style: LabelStyle::default(),
                     }),
+                    None,
                     None,
                 ],
             })

@@ -117,6 +117,27 @@ const BACKGROUND: SettingDef = toggle("background", "Fundo", true);
 const NO_BACKGROUND: SettingDef = toggle("background", "Fundo", false);
 const BACKGROUND_COLOR: SettingDef = color("background_color", "Cor do fundo", 0x0a0a_0a8c, true);
 const TEXT_COLOR: SettingDef = color("text_color", "Cor do texto", 0xf2f2_f2ff, false);
+const TEXT_SHADOW: SettingDef = toggle("text_shadow", "Sombra no texto", false);
+/// Na ordem de `mako_render::sysfont::Face`, com a do jogo na frente.
+const FONT: SettingDef = choice(
+    "font",
+    "Fonte",
+    &[
+        "Minecraft",
+        "Arial",
+        "Segoe UI",
+        "Verdana",
+        "Tahoma",
+        "Trebuchet MS",
+        "Consolas",
+        "Courier New",
+        "Georgia",
+        "Times New Roman",
+        "Comic Sans MS",
+        "Impact",
+    ],
+    0,
+);
 const RESET_AFTER: SettingDef = range("reset_after", "Limpar após (s)", (1.0, 10.0, 0.5), 3.0);
 const PERCENT: (f32, f32, f32) = (0.0, 100.0, 5.0);
 
@@ -136,6 +157,8 @@ pub const BUILTIN: &[ModInfo] = &[
             BACKGROUND,
             BACKGROUND_COLOR,
             TEXT_COLOR,
+            TEXT_SHADOW,
+            FONT,
         ],
     ),
     hud(
@@ -149,6 +172,8 @@ pub const BUILTIN: &[ModInfo] = &[
             BACKGROUND,
             BACKGROUND_COLOR,
             TEXT_COLOR,
+            TEXT_SHADOW,
+            FONT,
         ],
     ),
     hud(
@@ -158,9 +183,13 @@ pub const BUILTIN: &[ModInfo] = &[
         (0.005, 0.128),
         &[
             choice("format", FORMAT, &["42 ms", "ms: 42", "[42 ms]", "42"], 0),
+            toggle("nametag", "Ping na nametag (em cima do nick)", false),
+            toggle("hide", "Tirar o ping da tela", false),
             BACKGROUND,
             BACKGROUND_COLOR,
             TEXT_COLOR,
+            TEXT_SHADOW,
+            FONT,
         ],
     ),
     hud(
@@ -177,6 +206,8 @@ pub const BUILTIN: &[ModInfo] = &[
             BACKGROUND,
             BACKGROUND_COLOR,
             TEXT_COLOR,
+            TEXT_SHADOW,
+            FONT,
         ],
     ),
     hud(
@@ -196,6 +227,8 @@ pub const BUILTIN: &[ModInfo] = &[
             NO_BACKGROUND,
             BACKGROUND_COLOR,
             TEXT_COLOR,
+            TEXT_SHADOW,
+            FONT,
         ],
     ),
     hud(
@@ -208,6 +241,8 @@ pub const BUILTIN: &[ModInfo] = &[
             NO_BACKGROUND,
             BACKGROUND_COLOR,
             TEXT_COLOR,
+            TEXT_SHADOW,
+            FONT,
         ],
     ),
     hud(
@@ -220,6 +255,8 @@ pub const BUILTIN: &[ModInfo] = &[
             BACKGROUND,
             BACKGROUND_COLOR,
             TEXT_COLOR,
+            TEXT_SHADOW,
+            FONT,
         ],
     ),
     hud(
@@ -232,6 +269,8 @@ pub const BUILTIN: &[ModInfo] = &[
             BACKGROUND,
             BACKGROUND_COLOR,
             TEXT_COLOR,
+            TEXT_SHADOW,
+            FONT,
         ],
     ),
     hud(
@@ -244,6 +283,8 @@ pub const BUILTIN: &[ModInfo] = &[
             BACKGROUND,
             BACKGROUND_COLOR,
             TEXT_COLOR,
+            TEXT_SHADOW,
+            FONT,
         ],
     ),
     hud(
@@ -262,6 +303,8 @@ pub const BUILTIN: &[ModInfo] = &[
             BACKGROUND,
             BACKGROUND_COLOR,
             TEXT_COLOR,
+            TEXT_SHADOW,
+            FONT,
         ],
     ),
     hud(
@@ -280,6 +323,8 @@ pub const BUILTIN: &[ModInfo] = &[
             BACKGROUND,
             BACKGROUND_COLOR,
             TEXT_COLOR,
+            TEXT_SHADOW,
+            FONT,
         ],
     ),
     hud(
@@ -297,6 +342,8 @@ pub const BUILTIN: &[ModInfo] = &[
             range("seconds", "Tempo na tela (s)", (1.0, 10.0, 0.5), 2.5),
             NO_BACKGROUND,
             BACKGROUND_COLOR,
+            toggle("text_shadow", "Sombra no texto", true),
+            FONT,
         ],
     ),
     hud(
@@ -365,6 +412,8 @@ pub const BUILTIN: &[ModInfo] = &[
             BACKGROUND,
             BACKGROUND_COLOR,
             TEXT_COLOR,
+            TEXT_SHADOW,
+            FONT,
         ],
     ),
     hud(
@@ -382,6 +431,8 @@ pub const BUILTIN: &[ModInfo] = &[
             BACKGROUND,
             BACKGROUND_COLOR,
             TEXT_COLOR,
+            TEXT_SHADOW,
+            FONT,
         ],
     ),
     hud(
@@ -401,6 +452,8 @@ pub const BUILTIN: &[ModInfo] = &[
             BACKGROUND,
             BACKGROUND_COLOR,
             TEXT_COLOR,
+            TEXT_SHADOW,
+            FONT,
         ],
     ),
     hud(
@@ -414,6 +467,8 @@ pub const BUILTIN: &[ModInfo] = &[
             BACKGROUND,
             BACKGROUND_COLOR,
             TEXT_COLOR,
+            TEXT_SHADOW,
+            FONT,
         ],
     ),
     hud(
@@ -432,6 +487,8 @@ pub const BUILTIN: &[ModInfo] = &[
             BACKGROUND,
             BACKGROUND_COLOR,
             TEXT_COLOR,
+            TEXT_SHADOW,
+            FONT,
         ],
     ),
     hud(
@@ -445,6 +502,8 @@ pub const BUILTIN: &[ModInfo] = &[
             BACKGROUND,
             BACKGROUND_COLOR,
             TEXT_COLOR,
+            TEXT_SHADOW,
+            FONT,
         ],
     ),
     hud(
@@ -458,6 +517,8 @@ pub const BUILTIN: &[ModInfo] = &[
             BACKGROUND,
             BACKGROUND_COLOR,
             TEXT_COLOR,
+            TEXT_SHADOW,
+            FONT,
         ],
     ),
     hud(
@@ -471,6 +532,8 @@ pub const BUILTIN: &[ModInfo] = &[
             BACKGROUND,
             BACKGROUND_COLOR,
             TEXT_COLOR,
+            TEXT_SHADOW,
+            FONT,
         ],
     ),
     visual(
@@ -481,6 +544,7 @@ pub const BUILTIN: &[ModInfo] = &[
             toggle("hide_numbers", "Esconder números", true),
             toggle("hide", "Esconder o placar", false),
             toggle("shadow", "Sombra no texto", false),
+            FONT,
             range("background", "Fundo (%)", (0.0, 200.0, 10.0), 100.0),
         ],
     ),
@@ -491,6 +555,7 @@ pub const BUILTIN: &[ModInfo] = &[
         &[
             toggle("hide", "Esconder a BossBar do servidor", false),
             toggle("name", "Mostrar o nome", true),
+            FONT,
         ],
     ),
     visual(
@@ -503,6 +568,7 @@ pub const BUILTIN: &[ModInfo] = &[
             range("scale", "Tamanho (%)", (30.0, 150.0, 5.0), 100.0),
             range("opacity", "Opacidade (%)", (20.0, 100.0, 5.0), 100.0),
             range("offset", "Altura", (-40.0, 40.0, 1.0), 0.0),
+            FONT,
         ],
     ),
     hud(
@@ -536,6 +602,8 @@ pub const BUILTIN: &[ModInfo] = &[
             BACKGROUND,
             color("background_color", "Cor do fundo", 0x1214_18d9, true),
             TEXT_COLOR,
+            TEXT_SHADOW,
+            FONT,
         ],
     ),
     hud(
@@ -548,6 +616,8 @@ pub const BUILTIN: &[ModInfo] = &[
             NO_BACKGROUND,
             BACKGROUND_COLOR,
             TEXT_COLOR,
+            TEXT_SHADOW,
+            FONT,
         ],
     ),
     hud(
@@ -560,6 +630,8 @@ pub const BUILTIN: &[ModInfo] = &[
             NO_BACKGROUND,
             BACKGROUND_COLOR,
             TEXT_COLOR,
+            TEXT_SHADOW,
+            FONT,
         ],
     ),
     visual(
@@ -590,10 +662,12 @@ pub const BUILTIN: &[ModInfo] = &[
                 ],
                 1,
             ),
-            range("size", "Tamanho", (2.0, 10.0, 1.0), 5.0),
-            range("gap", "Espaço central", (1.0, 5.0, 0.5), 2.0),
-            range("thickness", "Espessura", (1.0, 3.0, 0.5), 1.0),
-            range("dot_size", "Tamanho do ponto", (1.0, 6.0, 0.5), 1.0),
+            // As medidas do Java: a espessura e o quadradinho são em pixels da tela.
+            range("size", "Tamanho", (1.0, 15.0, 1.0), 5.0),
+            range("gap", "Espaço central", (0.0, 10.0, 1.0), 2.0),
+            range("thickness", "Espessura", (1.0, 6.0, 1.0), 2.0),
+            range("dot_size", "Tamanho do ponto", (1.0, 10.0, 1.0), 2.0),
+            range("pixel", "Tamanho da mira desenhada", (1.0, 8.0, 1.0), 3.0),
             color("custom_color", "Cor", 0xffff_ffff, false),
             range("opacity", "Opacidade (%)", (10.0, 100.0, 5.0), 100.0),
             toggle("highlight", "Mudar de cor quando dá pra hitar", false),
@@ -620,6 +694,15 @@ pub const BUILTIN: &[ModInfo] = &[
         ],
     ),
     visual(
+        crate::FOV_CHANGER,
+        "FOV",
+        "Campo de visão até 140°, além do limite de 110 do jogo.",
+        &[
+            range("fov", "Campo de visão", (30.0, 140.0, 1.0), 120.0),
+            toggle("fixed", "Não mudar ao correr ou com velocidade", true),
+        ],
+    ),
+    visual(
         crate::FREELOOK,
         "Perspective",
         "Câmera livre em 3ª pessoa sem virar o jogador.",
@@ -642,7 +725,8 @@ pub const BUILTIN: &[ModInfo] = &[
         "Fullbright",
         "Enxergue no escuro, inclusive em cavernas e lugares fechados.",
         &[
-            range("brightness", "Intensidade (%)", (10.0, 100.0, 5.0), 100.0),
+            range("level", "Intensidade (x)", (2.0, 15.0, 0.5), 10.0),
+            toggle("no_corner_shadows", "Sem sombras nos cantos", true),
             key("Tecla de atalho", KeyBind::NONE),
         ],
     ),
@@ -730,6 +814,7 @@ pub const BUILTIN: &[ModInfo] = &[
             toggle("own", "Mostrar o meu nome (F5)", true),
             color("background", "Cor do fundo do nome", 0x0000_0040, true),
             toggle("shadow", "Sombra no texto", false),
+            FONT,
         ],
     ),
     visual(
@@ -803,6 +888,7 @@ pub const BUILTIN: &[ModInfo] = &[
             toggle("footer", "Mostrar o texto de baixo", true),
             range("scale", "Tamanho (%)", (50.0, 150.0, 5.0), 100.0),
             range("background", "Fundo (%)", (0.0, 200.0, 10.0), 100.0),
+            FONT,
         ],
     ),
     visual(
@@ -935,6 +1021,7 @@ pub const BUILTIN: &[ModInfo] = &[
                 (100.0, 1000.0, 100.0),
                 1000.0,
             ),
+            FONT,
         ],
     ),
     visual(

@@ -12,6 +12,16 @@ struct Request {
     done: Done,
 }
 
+/// A imagem copiada no PC, em RGBA. Espera o sistema: fora da thread do jogo.
+pub fn read() -> Option<((u32, u32), Vec<u8>)> {
+    let image = arboard::Clipboard::new().ok()?.get_image().ok()?;
+    let size = (
+        u32::try_from(image.width).ok()?,
+        u32::try_from(image.height).ok()?,
+    );
+    Some((size, image.bytes.into_owned()))
+}
+
 pub struct ImageClipboard {
     sink: Option<Sink>,
     requests: Option<Sender<Request>>,

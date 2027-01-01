@@ -768,8 +768,8 @@ impl Wardrobe {
             };
             let u = x as f32 + (w as f32 - rw) / 2.0;
             let v = y as f32 + (w as f32 - rh) * 0.55;
-            let whole = sheet::SIDE as f32;
-            let region = [u / whole, v / whole, (u + rw) / whole, (v + rh) / whole];
+            let (width, height) = (sheet::WIDTH as f32, sheet::HEIGHT as f32);
+            let region = [u / width, v / height, (u + rw) / width, (v + rh) / height];
             self.region(ui, region, r, 0xffff_ffff);
             return;
         }

@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
@@ -6,7 +7,8 @@ use mako_assets::{
     glyph_advance, glyph_for, glyph_widths,
 };
 pub use mako_assets::{Glyph, sheet_code};
-use mako_render::label_glyphs::{LabelCode, NO_LABEL_GLYPH, page_code};
+use mako_render::label_glyphs::{LabelCode, NO_LABEL_GLYPH, page_code, smooth_code};
+pub use mako_render::sysfont::Face;
 use mako_render::{Color, Ui, Weight};
 
 use mako_assets::{PackFont, UnicodeFont};
@@ -37,6 +39,10 @@ pub struct BitmapFont {
     /// As medidas da fonte da textura em uso: quanto cada letra anda e o passo do negrito.
     pack: Option<Arc<([f32; 256], f32)>>,
     generation: u64,
+    /// A fonte do Windows escolhida no mod; o que ela não tem sai na do jogo.
+    face: Option<Face>,
+    /// O mod desligou a sombra do texto.
+    flat: bool,
 }
 
 fn shear(italic: bool, scale: f32) -> f32 {
@@ -112,6 +118,8 @@ impl BitmapFont {
                 unicode: None,
                 pack: None,
                 generation,
+                face: None,
+                flat: false,
             };
         }
         Self {
@@ -121,6 +129,8 @@ impl BitmapFont {
             unicode: None,
             pack: None,
             generation,
+            face: None,
+            flat: false,
         }
     }
 
@@ -180,7 +190,38 @@ impl BitmapFont {
 
     pub fn generation(&self) -> u64 {
         let forced = self.unicode.as_ref().is_some_and(|u| u.forced());
-        (self.generation << 1) | u64::from(forced)
+        let face = self.face.map_or(0, Face::number);
+        (self.generation << 5) | (u64::from(face) << 1) | u64::from(forced)
+    }
+
+    /// A mesma fonte com as letras de `face`; sem ela no computador, fica a do jogo.
+    pub fn faced(&self, face: Option<Face>) -> Cow<'_, Self> {
+        self.dressed(face, self.flat)
+    }
+
+    pub fn dressed(&self, face: Option<Face>, flat: bool) -> Cow<'_, Self> {
+        let face = face.filter(|face| face.installed());
+        if self.face == face && self.flat == flat {
+            return Cow::Borrowed(self);
+        }
+        Cow::Owned(Self {
+            face,
+            flat,
+            ..self.clone()
+        })
+    }
+
+    pub fn face(&self) -> Option<Face> {
+        self.face
+    }
+
+    /// O que vale do negrito, itálico e riscado: as fontes do Windows ignoram, como no Java.
+    pub fn format(&self, format: Format) -> Format {
+        if self.face.is_some() {
+            Format::default()
+        } else {
+            format
+        }
     }
 
     pub fn set_unicode_forced(&self, forced: bool) {
@@ -223,7 +264,7 @@ impl BitmapFont {
 
     /// A largura de um texto inteiro: o jogo arredonda quando a fonte tem meios pixels.
     pub fn whole(&self, width: f32) -> f32 {
-        if self.pack.is_some() {
+        if self.pack.is_some() || self.face.is_some() {
             width.round()
         } else {
             width
@@ -278,6 +319,10 @@ impl BitmapFont {
     }
 
     pub fn label_char(&self, c: char, format: Format) -> (LabelCode, f32, Option<f32>) {
+        if let Some((face, advance)) = self.face_advance(c) {
+            return (smooth_code(face, c), advance, None);
+        }
+        let format = self.format(format);
         let glyph = self.glyph(c);
         let advance = self.styled_advance(glyph, format.bold);
         let code = match glyph {
@@ -309,11 +354,19 @@ impl BitmapFont {
     }
 
     pub fn char_advance(&self, c: char) -> f32 {
-        self.styled_advance(self.glyph(c), false)
+        self.char_advance_styled(c, false)
     }
 
     pub fn char_advance_styled(&self, c: char, bold: bool) -> f32 {
-        self.styled_advance(self.glyph(c), bold)
+        match self.face_advance(c) {
+            Some((_, advance)) => advance,
+            None => self.styled_advance(self.glyph(c), bold && self.face.is_none()),
+        }
+    }
+
+    fn face_advance(&self, c: char) -> Option<(Face, f32)> {
+        let face = self.face?;
+        face.advance(c).map(|advance| (face, advance))
     }
 
     fn draw_page_glyph(
@@ -368,8 +421,14 @@ impl BitmapFont {
             let top = y + CAPS_MIDDLE * scale - ui.cap_middle(0.0, size, Weight::Regular);
             return ui.text(x, top, text, size, Weight::Regular, color);
         }
+        let format = self.format(format);
         let mut pen = x;
         for c in text.chars() {
+            if let Some((face, advance)) = self.face_advance(c) {
+                ui.system_char(face, (pen, y), c, scale, color);
+                pen += advance * scale;
+                continue;
+            }
             let glyph = match self.glyph(c) {
                 Glyph::Sheet(code) if format.obfuscated => Glyph::Sheet(self.scrambled(code)),
                 glyph => glyph,
@@ -457,10 +516,11 @@ impl BitmapFont {
         with_shadow: bool,
         format: Format,
     ) -> f32 {
-        if with_shadow {
+        if with_shadow && !self.flat {
+            let step = scale * self.face.map_or(1.0, |_| mako_render::sysfont::SHADOW);
             self.glyphs(
                 ui,
-                (x + scale, y + scale),
+                (x + step, y + step),
                 text,
                 shadow(color),
                 scale,
@@ -663,6 +723,37 @@ mod tests {
                 assert!(off.abs() <= 1.0, "{off} px at {gui_scale}x{text_scale}");
             }
         }
+    }
+
+    #[test]
+    fn zetten_a_windows_font_measures_itself_and_leaves_symbols_to_the_game() {
+        let font = BitmapFont::from_atlas(&atlas_with_glyph(b'A', 5));
+        assert!(matches!(font.faced(None), Cow::Borrowed(_)));
+        let Some(face) = Face::from_choice(1).filter(|face| face.installed()) else {
+            return;
+        };
+        let arial = font.faced(Some(face));
+        assert_ne!(arial.generation(), font.generation());
+        assert_eq!(
+            arial.generation(),
+            font.faced(Some(face)).generation(),
+            "a mesma fonte não refaz os textos"
+        );
+        assert!(arial.char_advance('W') > arial.char_advance('i'));
+        assert_eq!(
+            arial.width_styled("ZETTEN", true),
+            arial.width_styled("ZETTEN", false)
+        );
+        assert_eq!(arial.char_advance('★'), font.char_advance('★'));
+        assert_eq!(arial.width("ZETTEN").fract(), 0.0);
+        let mut ui = Ui::new();
+        ui.begin(400, 300, 2.0);
+        arial.draw(&mut ui, 10.0, 10.0, "AB", [1.0; 4]);
+        let shadowed = ui.vertex_count();
+        arial
+            .dressed(Some(face), true)
+            .draw(&mut ui, 10.0, 10.0, "AB", [1.0; 4]);
+        assert_eq!((shadowed, ui.vertex_count()), (16, 24));
     }
 
     #[test]

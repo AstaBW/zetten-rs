@@ -4,6 +4,7 @@ use mako_mods::ModConfig;
 use mako_render::{Ui, Weight, rgb};
 use winit::keyboard::KeyCode;
 
+use super::public_profiles::{Answer, Public, code_of};
 use super::zetten::ProfilesView;
 use super::{DANGER, Hit, ModMenu, SEARCH_H, TEXT, fit, wrap};
 use crate::mod_profiles::{
@@ -37,6 +38,12 @@ pub(super) enum ProfileHit {
     CopyCode,
     PasteCode,
     Server,
+    /// "Meus perfis" ou "Públicos".
+    Tab(bool),
+    /// "Mais usados" ou "Mais novos".
+    Newest(bool),
+    UseCode,
+    PublicPick(usize),
 }
 
 /// A clipboard step the menu cannot do itself; the app does it after the click.
@@ -64,6 +71,10 @@ pub(super) struct Profiles {
     /// A short result line under the buttons, red when it is a problem.
     notice: Option<(String, bool)>,
     request: Option<ClipboardRequest>,
+    /// Na aba "Públicos".
+    on_public: bool,
+    public: Public,
+    code: String,
     /// The server the player is on, as a [`server_key`].
     server: Option<String>,
 }
@@ -79,6 +90,7 @@ impl Profiles {
         self.confirm = None;
         self.error = None;
         self.notice = None;
+        self.on_public = false;
     }
 
     fn ensure(&mut self, mods: &Mods) {
@@ -121,7 +133,68 @@ impl ModMenu {
                 .server
                 .clone()
                 .map(|key| (key.clone(), store.for_server(&key) == Some(active))),
+            public: profiles.on_public.then(|| super::zetten::PublicView {
+                entries: profiles.public.entries.clone(),
+                newest: profiles.public.newest,
+                busy: profiles.public.busy(),
+                code: profiles.code.clone(),
+            }),
         })
+    }
+
+    /// A lista pública é pedida só com a aba dela aberta.
+    pub(super) fn want_public_profiles(&mut self) {
+        self.profiles.public.want_list();
+    }
+
+    /// As respostas da nuvem que chegaram.
+    pub(super) fn poll_public_profiles(&mut self, mods: &mut Mods) {
+        match self.profiles.public.poll() {
+            None | Some(Answer::Listed) => {}
+            Some(Answer::Failed(text)) => self.profiles.notice = Some((text, true)),
+            Some(Answer::Use(shared)) => {
+                self.profiles.ensure(mods);
+                self.profiles.notice = None;
+                self.profiles.code.clear();
+                let store = self.profiles.store.as_mut();
+                let added = store
+                    .map(|store| store.import(&shared.name, shared.config.clone(), &mods.config));
+                match added {
+                    Some(Ok(name)) => {
+                        self.profiles.save();
+                        self.apply_profile(shared.config, mods);
+                        self.game.apply_lines(&shared.options);
+                        self.game_changed = true;
+                        self.pending_save = true;
+                        let text = format!("Perfil \"{name}\" baixado e em uso.");
+                        self.profiles.notice = Some((text, false));
+                    }
+                    Some(Err(error)) => {
+                        self.profiles.notice = Some((error.to_string(), true));
+                    }
+                    None => {}
+                }
+            }
+        }
+    }
+
+    fn use_public_code(&mut self, text: &str) {
+        if self.profiles.public.busy() || text.trim().is_empty() {
+            return;
+        }
+        if let Some(code) = code_of(text) {
+            self.profiles.public.fetch(code);
+        } else {
+            let text = "Código inválido: são 6 letras/números.";
+            self.profiles.notice = Some((text.into(), true));
+        }
+    }
+
+    /// A aba "Públicos" com uma lista de exemplo, para as fotos.
+    pub fn show_public_profiles(&mut self, list: Vec<mako_auth::PublicProfile>, mods: &mut Mods) {
+        self.profile_action(ProfileHit::Chip, mods);
+        self.profile_action(ProfileHit::Tab(true), mods);
+        self.profiles.public.entries = Some(list);
     }
 
     pub(super) fn draw_profile_chip(&mut self, ui: &mut Ui, rect: Rect, mods: &Mods) {
@@ -379,6 +452,33 @@ impl ModMenu {
         }
         match action {
             ProfileHit::Panel | ProfileHit::Name => {}
+            ProfileHit::Tab(public) => {
+                self.profiles.on_public = public;
+                self.profiles.edit = None;
+                self.profiles.error = None;
+                self.profiles.public.refresh();
+                self.list_scroll.reset();
+            }
+            ProfileHit::Newest(newest) => {
+                if !self.profiles.public.busy() {
+                    self.profiles.public.newest = newest;
+                    self.profiles.public.refresh();
+                    self.list_scroll.reset();
+                }
+            }
+            ProfileHit::UseCode => {
+                let code = self.profiles.code.clone();
+                self.use_public_code(&code);
+            }
+            ProfileHit::PublicPick(index) => {
+                let entries = self.profiles.public.entries.as_ref();
+                if let Some(code) = entries
+                    .and_then(|list| list.get(index))
+                    .map(|e| e.code.clone())
+                {
+                    self.use_public_code(&code);
+                }
+            }
             ProfileHit::Chip if ON => {
                 // Na janela do ZETTEN os perfis são um lugar da barra lateral, não uma lista que abre e fecha.
                 self.show(super::Page::Mods);
@@ -505,6 +605,11 @@ impl ModMenu {
     /// Adds the profile in a pasted share code and switches to it.
     pub fn paste_profile_code(&mut self, text: &str, mods: &mut Mods) {
         self.profiles.ensure(mods);
+        // O código curto de um perfil público também vale aqui.
+        if ON && text.trim().len() <= 9 && code_of(text).is_some() {
+            self.use_public_code(text);
+            return;
+        }
         let (name, config) = match read_share_code(text) {
             Ok(shared) => shared,
             Err(error) => {
@@ -589,6 +694,12 @@ impl ModMenu {
         mods.config = config;
         mods.changed();
         self.reset_hud_history();
+        let store = self.profiles.store.as_mut();
+        if store.is_some_and(|store| store.settle_video(&mut self.game)) {
+            self.game_changed = true;
+            self.pending_save = true;
+            self.profiles.save();
+        }
     }
 
     pub(super) fn profile_outside(&mut self, hit: Option<Hit>) -> bool {
@@ -617,6 +728,29 @@ impl ModMenu {
                 _ => {}
             }
             return true;
+        }
+        if self.profiles.open && self.profiles.on_public {
+            match (code, text) {
+                (KeyCode::Backspace, _) => {
+                    self.profiles.code.pop();
+                    return true;
+                }
+                (KeyCode::Enter | KeyCode::NumpadEnter, _) => {
+                    self.profile_action(ProfileHit::UseCode, mods);
+                    return true;
+                }
+                (KeyCode::Escape, _) => {}
+                (_, Some(typed)) => {
+                    let typed = typed.chars().filter(|c| c.is_ascii_alphanumeric());
+                    for c in typed {
+                        if self.profiles.code.len() < 9 {
+                            self.profiles.code.push(c.to_ascii_uppercase());
+                        }
+                    }
+                    return true;
+                }
+                _ => {}
+            }
         }
         if self.profiles.open && code == KeyCode::Escape {
             self.profiles.reset();

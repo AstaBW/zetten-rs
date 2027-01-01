@@ -48,6 +48,7 @@ const ZETTEN_TTF: &[u8] = include_bytes!("../assets/fonts/ZettenUi-NotoSans-Bold
 const LABEL_EM: f32 = 9.5;
 const LABEL_BASELINE: f32 = 7.0;
 
+mod kanji;
 mod mc_text;
 pub use mc_text::{TextStyle, mc_factor};
 
@@ -78,6 +79,8 @@ pub enum Weight {
     Brand,
     /// A letra dos menus do ZETTEN, desenhada por `Ui::label`.
     Zetten,
+    /// Uma fonte do Windows, desenhada por `Ui::system_char`.
+    System(crate::sysfont::Face),
 }
 
 #[repr(C)]
@@ -1165,30 +1168,52 @@ impl Ui {
             let Some(glyph) = self.glyph(Weight::Zetten, px, ch) else {
                 continue;
             };
-            if glyph.width > 0.0 && color[3] > 0.0 {
-                let left = (pen + glyph.xmin).round();
-                let top = baseline - glyph.height - glyph.ymin;
-                let [u0, v0, u1, v1] = glyph.uv;
-                for (px, py, u, v) in [
-                    (left, top, u0, v0),
-                    (left + glyph.width, top, u1, v0),
-                    (left + glyph.width, top + glyph.height, u1, v1),
-                    (left, top + glyph.height, u0, v1),
-                ] {
-                    self.vertices.push(UiVertex {
-                        pos: [px, py],
-                        uv: [u, v],
-                        color,
-                        local: [0.0, 0.0],
-                        half: [0.0, 0.0],
-                        shape: [0.0, 1.0],
-                        clip: self.clip,
-                    });
-                }
-            }
+            self.letter(pen, baseline, &glyph, color);
             pen += glyph.advance + gap;
         }
         (pen - start) / s
+    }
+
+    /// Uma letra pronta na folha, em pixels da tela.
+    fn letter(&mut self, pen: f32, baseline: f32, glyph: &Glyph, color: Color) {
+        if glyph.width <= 0.0 || color[3] <= 0.0 {
+            return;
+        }
+        let left = (pen + glyph.xmin).round();
+        let top = baseline - glyph.height - glyph.ymin;
+        let [u0, v0, u1, v1] = glyph.uv;
+        for (px, py, u, v) in [
+            (left, top, u0, v0),
+            (left + glyph.width, top, u1, v0),
+            (left + glyph.width, top + glyph.height, u1, v1),
+            (left, top + glyph.height, u0, v1),
+        ] {
+            self.vertices.push(UiVertex {
+                pos: [px, py],
+                uv: [u, v],
+                color,
+                local: [0.0, 0.0],
+                half: [0.0, 0.0],
+                shape: [0.0, 1.0],
+                clip: self.clip,
+            });
+        }
+    }
+
+    /// Uma letra de uma fonte do Windows, com o topo da linha em `y`.
+    pub fn system_char(
+        &mut self,
+        face: crate::sysfont::Face,
+        (x, y): (f32, f32),
+        ch: char,
+        scale: f32,
+        color: Color,
+    ) {
+        let px = self.pixel_size(crate::sysfont::EM * scale);
+        if let Some(glyph) = self.glyph(Weight::System(face), px, ch) {
+            let baseline = ((y + crate::sysfont::BASELINE * scale) * self.scale).round();
+            self.letter(x * self.scale, baseline, &glyph, color);
+        }
     }
 
     pub fn label_width(&mut self, text: &str, scale: f32, tracking: f32) -> f32 {
@@ -1350,9 +1375,12 @@ impl Ui {
             Weight::Zetten => self
                 .zetten
                 .get_or_insert_with(|| Box::new(load_zetten_font())),
+            Weight::System(face) => &face.font()?.font,
         };
         if font.lookup_glyph_index(ch) == 0 && ch != ' ' {
-            let fallback = self.glyph(weight, px, '?');
+            let fallback = self
+                .clan_glyph(weight, px, ch)
+                .or_else(|| self.glyph(weight, px, '?'));
             self.glyphs.insert(key, fallback);
             return fallback;
         }
@@ -1364,6 +1392,26 @@ impl Ui {
         }
         self.glyphs.insert(key, glyph);
         glyph
+    }
+
+    fn clan_glyph(&mut self, weight: Weight, px: u16, ch: char) -> Option<Glyph> {
+        let side = (f32::from(px) * 0.96).round().max(1.0);
+        let bitmap = kanji::bitmap(ch, side as u32, weight == Weight::SemiBold)?;
+        let uv = match self.pack_alpha(side as u32, side as u32, &bitmap) {
+            Some(uv) => uv,
+            None => {
+                self.reset_atlas();
+                self.pack_alpha(side as u32, side as u32, &bitmap)?
+            }
+        };
+        Some(Glyph {
+            uv,
+            width: side,
+            height: side,
+            xmin: 0.0,
+            ymin: -(f32::from(px) * 0.12).round(),
+            advance: f32::from(px) * 1.02,
+        })
     }
 
     fn pack(&mut self, metrics: &fontdue::Metrics, bitmap: &[u8]) -> Option<Glyph> {
@@ -2159,6 +2207,46 @@ impl UiRenderer {
             rgba,
         );
         self.rebuild_bind_group(device);
+        true
+    }
+
+    /// Troca só um pedaço da imagem grande; `false` se não cabe nela.
+    pub fn patch_theme_image(
+        &self,
+        queue: &wgpu::Queue,
+        (x, y): (u32, u32),
+        (width, height): (u32, u32),
+        rgba: &[u8],
+    ) -> bool {
+        let sheet = self.theme.texture();
+        let fits = width > 0
+            && height > 0
+            && x.checked_add(width).is_some_and(|end| end <= sheet.width())
+            && y.checked_add(height)
+                .is_some_and(|end| end <= sheet.height())
+            && rgba.len() == (width as usize * height as usize * 4);
+        if !fits {
+            return false;
+        }
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: sheet,
+                mip_level: 0,
+                origin: wgpu::Origin3d { x, y, z: 0 },
+                aspect: wgpu::TextureAspect::All,
+            },
+            rgba,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(width * 4),
+                rows_per_image: Some(height),
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
         true
     }
 

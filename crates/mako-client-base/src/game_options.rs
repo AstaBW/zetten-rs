@@ -433,6 +433,10 @@ pub struct GameOptions {
     pub own_name_tag: bool,
     /// A visão abre ao correr e voar e fecha ao puxar o arco.
     pub dynamic_fov: bool,
+    /// O aviso de mensagem de amigo no canto da tela.
+    pub friend_notices: bool,
+    /// A tecla que abre os amigos; nenhuma no começo.
+    pub friends_key: mako_mods::KeyBind,
     pub hat_replaces_helmet: bool,
     pub chat_visibility: ChatVisibility,
     pub chat_colors: bool,
@@ -496,6 +500,9 @@ impl Default for GameOptions {
             record_packets: false,
             own_name_tag: true,
             dynamic_fov: mako_mods::MAKO_EXTRAS,
+            friend_notices: true,
+            // Shift esquerdo + Tab, como no Java.
+            friends_key: mako_mods::KeyBind::combo(42, mako_mods::keys::KEY_TAB),
             hat_replaces_helmet: true,
             chat_visibility: ChatVisibility::Shown,
             chat_colors: true,
@@ -1245,6 +1252,17 @@ impl GameOptions {
                     self.dynamic_fov = v;
                 }
             }
+            "zettenFriendNotices" => {
+                if let Some(v) = parse_bool(value) {
+                    self.friend_notices = v;
+                }
+            }
+            "zettenFriendsKey" => {
+                let codes = serde_json::from_str(value).ok();
+                if let Some(bind) = codes.as_ref().and_then(mako_mods::KeyBind::from_json) {
+                    self.friends_key = bind;
+                }
+            }
             "zettenOwnNameTag" => {
                 if let Some(v) = parse_bool(value) {
                     self.own_name_tag = v;
@@ -1403,6 +1421,8 @@ impl GameOptions {
         line("zettenRecordPackets", self.record_packets.to_string());
         line("zettenOwnNameTag", self.own_name_tag.to_string());
         line("zettenDynamicFov", self.dynamic_fov.to_string());
+        line("zettenFriendNotices", self.friend_notices.to_string());
+        line("zettenFriendsKey", self.friends_key.to_json().to_string());
         line("zettenHatOverHelmet", self.hat_replaces_helmet.to_string());
         line("chatVisibility", (self.chat_visibility as u8).to_string());
         line("chatColors", self.chat_colors.to_string());
@@ -2465,6 +2485,14 @@ mod performance_tests {
         }
         options.cycle_mesh_threads();
         assert_eq!(options.mesh_threads, 0);
+    }
+
+    #[test]
+    fn zetten_friends_open_with_shift_and_tab() {
+        let bind = GameOptions::default().friends_key;
+        assert!(bind.pressed(mako_mods::keys::KEY_TAB, |held| held == 42));
+        // Só o Tab continua sendo a lista de jogadores.
+        assert!(!bind.pressed(mako_mods::keys::KEY_TAB, |_| false));
     }
 
     #[test]

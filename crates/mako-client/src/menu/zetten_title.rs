@@ -59,8 +59,9 @@ const CARDS: [Card; 4] = [
     },
 ];
 
-const DOCK: [(&[u8], &str, Action); 6] = [
+const DOCK: [(&[u8], &str, Action); 7] = [
     (icons::ACCOUNTS, "Contas", Action::Accounts),
+    (icons::FRIENDS, "Amigos", Action::Friends),
     (icons::SETTINGS, "Opções", Action::Options),
     (icons::HUD, "Editar HUD", Action::Hud),
     (icons::REPLAY, "Replays", Action::Replays),
@@ -167,6 +168,9 @@ impl Menu {
                     ..item.rect
                 };
                 draw_dock_button(ui, rect, png, hover);
+                if item.id == Action::Friends {
+                    z::badge(ui, rect, self.friends_waiting, self.accent);
+                }
                 ui.fade_since(start, shown);
                 if over {
                     tip = Some((item.rect, label));
@@ -340,7 +344,12 @@ mod tests {
     fn zetten_title_has_the_java_shortcuts() {
         let menu = Menu::new("Teste");
         let items = menu.zetten_items((640.0, 360.0));
-        for wanted in [Action::Accounts, Action::Hud, Action::Replays] {
+        for wanted in [
+            Action::Accounts,
+            Action::Friends,
+            Action::Hud,
+            Action::Replays,
+        ] {
             assert!(items.iter().any(|item| item.id == wanted), "{wanted:?}");
         }
         assert!(items.iter().all(|item| !item.label.contains("Mako")));

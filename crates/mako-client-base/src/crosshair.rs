@@ -60,6 +60,8 @@ pub struct Crosshair {
     thickness: f32,
     gap: f32,
     dot: Option<f32>,
+    /// O lado de cada quadradinho da mira desenhada, em pixels da tela.
+    cell: f32,
     outline: Option<Outline>,
     blend: bool,
     scale: f32,
@@ -101,6 +103,7 @@ impl Crosshair {
             thickness: number("thickness", 1.0),
             gap: number("gap", 1.0),
             dot,
+            cell: number("pixel", 3.0),
             outline: match (flag("outline"), config.hud_theme.crosshair_outline) {
                 (true, theme) => Some(Outline {
                     color: match theme {
@@ -157,7 +160,13 @@ impl Crosshair {
     pub fn pixels(self) -> CrosshairPixels {
         self.pixels.unwrap_or_else(|| {
             let mut pixels = CrosshairPixels::EMPTY;
-            let half = self.thickness / 2.0;
+            // No ZETTEN a espessura é em pixels da tela, e um quadradinho vale mais que um.
+            let thickness = if mako_mods::MAKO_EXTRAS {
+                self.thickness
+            } else {
+                (self.thickness / 2.0).max(1.0)
+            };
+            let half = thickness / 2.0;
             let center = (CROSSHAIR_GRID / 2) as f32;
             let size = self.size;
             let (off, len) = arrow_extent(size);
@@ -197,6 +206,10 @@ impl Crosshair {
     }
 
     pub fn draw(self, ui: &mut Ui, (x, y): (f32, f32), targeting: bool) {
+        if !mako_mods::MAKO_EXTRAS {
+            self.draw_zetten(ui, (x, y), self.current_color(targeting));
+            return;
+        }
         let base = ui.scale();
         let unit = if self.fixed_scale { FIXED_SCALE } else { base };
         let scale = unit * self.scale;
@@ -204,6 +217,104 @@ impl Crosshair {
         let at = (x * base / scale, y * base / scale);
         self.paint(ui, at, self.current_color(targeting));
         ui.set_scale(base);
+    }
+
+    /// A mira do ZETTEN, com a conta do Java (`CrosshairModule.draw`): tudo em pixels inteiros da tela.
+    fn draw_zetten(self, ui: &mut Ui, (x, y): (f32, f32), color: Color) {
+        let scale = ui.scale();
+        let center = ((x * scale).floor(), (y * scale).floor());
+        ui.set_scale(1.0);
+        if let Some(pixels) = self.pixels {
+            let cell = self.cell.round().max(1.0);
+            let corner = (cell / 2.0).floor() + (CROSSHAIR_GRID / 2) as f32 * cell;
+            let at = (center.0 - corner, center.1 - corner);
+            if let Some(outline) = self.outline {
+                draw_pixel_edges(ui, pixels, at, cell, outline.color);
+            }
+            draw_pixels(ui, pixels, at, cell, color);
+        } else {
+            let measures = self.measures(scale);
+            if let Some(outline) = self.outline {
+                self.layer_zetten(ui, center, measures, outline.color, 1.0);
+            }
+            self.layer_zetten(ui, center, measures, color, 0.0);
+        }
+        ui.set_scale(scale);
+    }
+
+    fn measures(self, scale: f32) -> Measures {
+        let line = self.thickness.round().max(1.0);
+        let half = |value: f32| (value * scale / 2.0).floor();
+        Measures {
+            line,
+            len: half(self.size) + line,
+            gap: half(self.gap),
+        }
+    }
+
+    fn layer_zetten(
+        self,
+        ui: &mut Ui,
+        (cx, cy): (f32, f32),
+        Measures { line, len, gap }: Measures,
+        color: Color,
+        pad: f32,
+    ) {
+        let (left, top) = (cx - (line / 2.0).floor(), cy - (line / 2.0).floor());
+        let mut bar = |x: f32, y: f32, w: f32, h: f32| {
+            let (w, h) = (w + 2.0 * pad, h + 2.0 * pad);
+            ui.rect(x - pad, y - pad, w, h, color, 0.0);
+        };
+        match self.shape {
+            Shape::Gapped | Shape::CrossDot if gap > 0.0 => {
+                bar(cx + gap, top, len, line);
+                bar(cx - gap - len, top, len, line);
+                bar(left, cy + gap, line, len);
+                bar(left, cy - gap - len, line, len);
+            }
+            // Sem o meio repetido: cor transparente não escurece em dobro.
+            Shape::Cross | Shape::Gapped | Shape::CrossDot | Shape::Tee => {
+                bar(cx - len, top, 2.0 * len, line);
+                bar(left, top + line, line, cy + len - top - line);
+                if self.shape != Shape::Tee {
+                    bar(left, cy - len, line, top - cy + len);
+                }
+            }
+            Shape::Circle | Shape::CircleDot | Shape::Square => {
+                let r = len + gap + pad;
+                let round = if self.shape == Shape::Square { 0.0 } else { r };
+                let (side, line) = (2.0 * r, line + 2.0 * pad);
+                ui.stroke(cx - r, cy - r, side, side, color, round, line);
+            }
+            Shape::Ex => {
+                let (reach, line) = (len * 0.75, line + 2.0 * pad);
+                ui.line(
+                    (cx - reach, cy - reach),
+                    (cx + reach, cy + reach),
+                    line,
+                    color,
+                );
+                ui.line(
+                    (cx - reach, cy + reach),
+                    (cx + reach, cy - reach),
+                    line,
+                    color,
+                );
+            }
+            Shape::Arrow => {
+                let ((off, len), line) = (arrow_extent(len), line + 2.0 * pad);
+                let apex = (cx, cy - off);
+                ui.line(apex, (cx - len, cy + len - off), line, color);
+                ui.line(apex, (cx + len, cy + len - off), line, color);
+            }
+            Shape::Dot => {}
+        }
+        if self.dot.is_some() || self.shape == Shape::Dot {
+            let side = self.dot.unwrap_or(0.0).round().max(line).max(2.0);
+            let (x, y) = (cx - (side / 2.0).floor(), cy - (side / 2.0).floor());
+            let side = side + 2.0 * pad;
+            ui.rect(x - pad, y - pad, side, side, color, 0.0);
+        }
     }
 
     fn paint(self, ui: &mut Ui, (x, y): (f32, f32), color: Color) {
@@ -324,6 +435,14 @@ impl Crosshair {
     }
 }
 
+/// As medidas da mira do ZETTEN, em pixels da tela.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Measures {
+    line: f32,
+    len: f32,
+    gap: f32,
+}
+
 const SQRT_2: f32 = std::f32::consts::SQRT_2;
 
 fn arrow_extent(size: f32) -> (f32, f32) {
@@ -354,9 +473,57 @@ pub fn draw_pixels(
     }
 }
 
+/// Um pixel de contorno em volta do que está aceso.
+fn draw_pixel_edges(
+    ui: &mut Ui,
+    pixels: CrosshairPixels,
+    (x, y): (f32, f32),
+    cell: f32,
+    color: Color,
+) {
+    // Fora da grade é apagado: `wrapping_sub` cai num número que não existe nela.
+    let lit = |cx: usize, cy: usize| pixels.is_set(cx, cy);
+    for cy in 0..CROSSHAIR_GRID {
+        for cx in 0..CROSSHAIR_GRID {
+            if !lit(cx, cy) {
+                continue;
+            }
+            let (left, right) = (cx.wrapping_sub(1), cx + 1);
+            let (px, py) = (x + cx as f32 * cell, y + cy as f32 * cell);
+            for (row, at) in [(cy.wrapping_sub(1), py - 1.0), (cy + 1, py + cell)] {
+                if lit(cx, row) {
+                    continue;
+                }
+                let corner = |side: usize| !lit(side, cy) && !lit(side, row);
+                let from = if corner(left) { 1.0 } else { 0.0 };
+                let to = if corner(right) { 1.0 } else { 0.0 };
+                ui.rect(px - from, at, cell + from + to, 1.0, color, 0.0);
+            }
+            for (side, at) in [(left, px - 1.0), (right, px + cell)] {
+                if !lit(side, cy) {
+                    ui.rect(at, py, 1.0, cell, color, 0.0);
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn zetten_the_crosshair_is_measured_in_screen_pixels_like_java() {
+        let mut crosshair = defaults();
+        (crosshair.size, crosshair.gap, crosshair.thickness) = (3.0, 1.0, 2.0);
+        // Java, escala 2: len = 3 * 2 / 2 + 2, gap = 1 * 2 / 2, t = 2.
+        let (line, len, gap) = (2.0, 5.0, 1.0);
+        assert_eq!(crosshair.measures(2.0), Measures { line, len, gap });
+        // Escala 3: 3 * 3 / 2 = 4 (inteiro) + 2; a grossura não muda com a escala.
+        let (len, gap) = (6.0, 1.0);
+        assert_eq!(crosshair.measures(3.0), Measures { line, len, gap });
+    }
+
     use mako_render::rgb;
 
     fn config(settings: &str) -> Result<ModConfig, mako_mods::ConfigError> {
@@ -396,6 +563,7 @@ mod tests {
             thickness: 1.0,
             gap: 1.0,
             dot: None,
+            cell: 3.0,
             outline: None,
             blend: false,
             scale: 1.0,

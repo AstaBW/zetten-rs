@@ -1,6 +1,7 @@
 mod mush;
 mod music;
 
+use std::borrow::Cow;
 use std::cell::Cell;
 use std::io::Write;
 use std::time::{Duration, Instant};
@@ -514,7 +515,9 @@ impl Painter<'_, '_> {
         self.item(x, y, stack);
         if let Some(ui) = self.ui.as_deref_mut() {
             let (x, y) = (self.origin.0 + x, self.origin.1 + y);
-            self.items.draw_overlay(ui, self.font, x, y, stack);
+            // O número em cima do item é o do jogo.
+            self.items
+                .draw_overlay(ui, &self.font.dressed(None, false), x, y, stack);
         }
     }
 
@@ -809,6 +812,7 @@ fn zetten_line(id: &str, config: &ModConfig, frame: &HudFrame) -> Option<String>
     };
     let (value, label) = match id {
         mako_mods::FPS => (count(frame.fps, 144), "FPS"),
+        mako_mods::PING if config.flag(id, "hide") => return None,
         mako_mods::PING => {
             let ping = frame.ping.filter(|ping| *ping >= 0);
             (or_sample(ping.map(|ping| ping.to_string()), "42"), "ms")
@@ -1019,6 +1023,7 @@ fn content(id: &str, config: &ModConfig, frame: &HudFrame, p: &mut Painter) -> O
             let x = p.text(0.0, 0.0, &fps.to_string(), p.ink);
             p.text(x + 3.0, 0.0, "FPS", p.label);
         }
+        mako_mods::PING if config.flag(id, "hide") => return None,
         mako_mods::PING => {
             let ping = frame.ping.filter(|ping| *ping >= 0);
             let ping = ping.or(frame.sample.then_some(42));
@@ -1935,7 +1940,22 @@ impl<'a> ServerWidget<'a> {
     }
 }
 
+/// A fonte e a sombra que o mod escolheu.
+fn own_font<'a>(id: &str, config: &ModConfig, font: &'a BitmapFont) -> Cow<'a, BitmapFont> {
+    // Só quem tem a opção pode ficar sem sombra.
+    let flat = matches!(
+        config.value(id, "text_shadow"),
+        Some(mako_mods::SettingValue::Bool(false))
+    );
+    font.dressed(crate::ui_style::face_of(config, id), flat)
+}
+
 pub fn element_size(id: &str, config: &ModConfig, frame: &HudFrame) -> Option<(f32, f32)> {
+    let font = own_font(id, config, frame.font);
+    let frame = &HudFrame {
+        font: &font,
+        ..*frame
+    };
     if is_server_widget(id) {
         return ServerWidget::new(id, config, frame)?.size(frame.font);
     }
@@ -1967,6 +1987,11 @@ pub fn paint(
     (x, y): (f32, f32),
     size: (f32, f32),
 ) {
+    let font = own_font(id, config, frame.font);
+    let frame = &HudFrame {
+        font: &font,
+        ..*frame
+    };
     if let Some(widget) = ServerWidget::new(id, config, frame) {
         widget.paint(
             ui,
@@ -2284,6 +2309,11 @@ fn collect(
             continue;
         }
         if is_server_widget(id) {
+            let font = own_font(id, config, frame.font);
+            let frame = &HudFrame {
+                font: &font,
+                ..*frame
+            };
             if let Some(widget) = ServerWidget::new(id, config, frame)
                 && let Some((rect, scale)) =
                     widget.layout(frame.font, screen, config.saved_placement(id))
@@ -2499,6 +2529,22 @@ mod tests {
         assert!(hud_ids().any(|hud| hud == id));
         assert!(element_size(id, &config, &live).is_some());
         assert!(!config.enabled(id));
+    }
+
+    #[test]
+    fn zetten_the_ping_on_screen_can_be_hidden() {
+        let id = mako_mods::PING;
+        let font = BitmapFont::from_atlas(&[]);
+        let items = ItemIcons::default();
+        let inventory = Inventory::default();
+        let lang = Translations::default();
+        let mut config = ModConfig::default();
+        let sample = frame(&font, &items, &inventory, &lang, true);
+        assert!(element_size(id, &config, &sample).is_some());
+        if !config.set_value(id, "hide", mako_mods::SettingValue::Bool(true)) {
+            return; // só no catálogo do ZETTEN
+        }
+        assert!(element_size(id, &config, &sample).is_none());
     }
 
     #[test]

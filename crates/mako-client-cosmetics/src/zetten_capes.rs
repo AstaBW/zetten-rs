@@ -53,7 +53,7 @@ const fn moving(
 }
 
 /// Os mesmos números de `CosmeticCatalog.java`.
-const LAYOUTS: [Layout; 15] = [
+const LAYOUTS: [Layout; 16] = [
     still("cape_white_girl", 1488, 1178, 736),
     still("cape_natsuki", 1902, 1509, 943),
     still("cape_clover", 2176, 1728, 1080),
@@ -68,6 +68,7 @@ const LAYOUTS: [Layout; 15] = [
     still("cape_red_cloud", 1488, 1178, 736),
     moving("cape_greed", (656, 512, 320), (20, 5, 30), true),
     still("cape_spain", 1488, 1178, 736),
+    moving("cape_zetten", (656, 512, 320), (30, 6, 20), false),
     still("cape_custom", 656, 512, 320),
 ];
 

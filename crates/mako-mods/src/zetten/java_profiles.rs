@@ -48,7 +48,23 @@ const SCALES: As = As::Pick(&[
     ("HUGE", 4),
     ("AUTO", 5),
 ]);
+/// `HudFont`.
+const FONTS: As = As::Pick(&[
+    ("MINECRAFT", 0),
+    ("ARIAL", 1),
+    ("SEGOE_UI", 2),
+    ("VERDANA", 3),
+    ("TAHOMA", 4),
+    ("TREBUCHET", 5),
+    ("CONSOLAS", 6),
+    ("COURIER", 7),
+    ("GEORGIA", 8),
+    ("TIMES", 9),
+    ("COMIC_SANS", 10),
+    ("IMPACT", 11),
+]);
 const HUD: &[Link] = &[
+    ("font", "font", FONTS),
     ("background", "background", As::Same),
     ("background_color", "background_color", As::Color),
     ("text_color", "text_color", As::Color),
@@ -231,6 +247,7 @@ const MODS: &[(&str, &str, &[Link])] = &[
             ("zoom_key", "key", As::Key),
         ],
     ),
+    ("fov_changer", crate::FOV_CHANGER, &[]),
     (
         "perspective",
         crate::FREELOOK,
@@ -242,10 +259,7 @@ const MODS: &[(&str, &str, &[Link])] = &[
     (
         "fullbright",
         crate::FULLBRIGHT,
-        &[
-            ("level", "brightness", As::Times(100.0 / 15.0)),
-            ("toggle_key", "key", As::Key),
-        ],
+        &[("toggle_key", "key", As::Key)],
     ),
     ("time_changer", super::TIME_CHANGER, &[]),
     (

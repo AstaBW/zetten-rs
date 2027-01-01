@@ -2009,11 +2009,17 @@ pub const BUILTIN: &[ModInfo] = &[
         hud: None,
         settings: &[
             range(
-                "brightness",
-                "Brightness",
-                "How much light is added. 100 % is full light.",
-                (10.0, 100.0, 5.0),
-                100.0,
+                "level",
+                "Intensity",
+                "How far the brightness goes past the game's own limit.",
+                (2.0, 15.0, 0.5),
+                10.0,
+            ),
+            toggle(
+                "no_corner_shadows",
+                "No corner shadows",
+                "Turns smooth lighting off while fullbright is on.",
+                true,
             ),
             key(
                 "Toggle key",

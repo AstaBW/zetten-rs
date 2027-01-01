@@ -7,7 +7,7 @@ use rustc_hash::FxHashMap;
 
 use crate::boss::BossBar;
 use crate::chat::{self, Span, Styled, Translations};
-use crate::font::BitmapFont;
+use crate::font::{BitmapFont, Face};
 use crate::net_types::UiEvent;
 use crate::scoreboard_ui::{Sidebar, TabList, formatted_name};
 use crate::text::LabelLayout;
@@ -22,6 +22,21 @@ pub struct TagSpans {
     pub name_layout: LabelLayout,
     pub below: Option<Vec<Span>>,
     pub below_layout: Option<LabelLayout>,
+    /// "42 ms", quando o mod Ping mostra em cima do nick.
+    pub ping: Option<LabelLayout>,
+}
+
+/// O ping da lista do servidor com a cor do Java; nada para quem não tem (NPCs).
+fn ping_label(font: &BitmapFont, ms: i32) -> Option<LabelLayout> {
+    let color = match ms {
+        ..=0 => return None,
+        1..80 => 'a',
+        80..150 => 'e',
+        150..250 => '6',
+        _ => 'c',
+    };
+    let spans = chat::legacy(&format!("§{color}{ms} ms"), rgb(WHITE));
+    Some(LabelLayout::from_spans(font, &spans))
 }
 
 fn push_text(out: &mut Vec<Span>, span: &Span, range: std::ops::Range<usize>) {
@@ -62,16 +77,31 @@ pub fn mask_spans(spans: &mut Vec<Span>, local: &str, nick: Option<&str>) {
 
 #[derive(Debug, Default)]
 pub struct NameTags {
-    key: Option<(u64, u64, u64, Option<String>, String)>,
+    key: Option<(u64, u64, (u64, bool), Option<String>, String)>,
     by_uuid: FxHashMap<u128, TagSpans>,
     own: Option<TagSpans>,
+    face: Option<Face>,
+    show_ping: bool,
+    font: Option<BitmapFont>,
 }
 
 impl NameTags {
+    /// A fonte do mod Nametags e o ping em cima do nick.
+    pub fn set_extras(&mut self, face: Option<Face>, show_ping: bool) {
+        self.face = face;
+        self.show_ping = show_ping;
+    }
+
+    /// A fonte dos nomes; `game` é a do jogo.
+    pub fn font<'a>(&'a self, game: &'a BitmapFont) -> &'a BitmapFont {
+        self.font.as_ref().unwrap_or(game)
+    }
+
     pub fn sync(&mut self, world: &World, local: &str, nick: Option<&str>, font: &BitmapFont) {
+        let font = &*font.faced(self.face);
         let players_gen = world.players.generation();
         let board_gen = world.scoreboard.generation();
-        let font_gen = font.generation();
+        let font_gen = (font.generation(), self.show_ping);
         if self.key.as_ref().is_some_and(|(pg, sg, fg, n, l)| {
             *pg == players_gen
                 && *sg == board_gen
@@ -88,11 +118,13 @@ impl NameTags {
             nick.map(str::to_owned),
             local.to_owned(),
         ));
+        self.font = font.face().map(|_| font.clone());
         self.by_uuid.clear();
         self.own = None;
+        let show_ping = self.show_ping;
         let board = &world.scoreboard;
         let below = board.objective_in_slot(SLOT_BELOW_NAME);
-        let build = |owner: &str| {
+        let build = |owner: &str, ping: i32| {
             let mut name = formatted_name(board, owner);
             if owner == local {
                 mask_spans(&mut name, local, nick);
@@ -110,13 +142,15 @@ impl NameTags {
                 name_layout,
                 below,
                 below_layout,
+                ping: show_ping.then(|| ping_label(font, ping)).flatten(),
             }
         };
         for info in world.players.iter() {
-            self.by_uuid.insert(info.uuid, build(&info.name));
+            self.by_uuid.insert(info.uuid, build(&info.name, info.ping));
         }
         if !local.is_empty() {
-            self.own = Some(build(local));
+            let mine = world.players.iter().find(|info| info.name == local);
+            self.own = Some(build(local, mine.map_or(0, |info| info.ping)));
         }
     }
 
@@ -306,8 +340,9 @@ impl ServerUi {
         self.action_bar.advance(dt);
         self.boss.update(&world.entities, lang, boss_visible);
         let nick = self.nick.as_deref();
+        let board_font = font.faced(self.style.board.face);
         self.sidebar
-            .sync(&world.scoreboard, &self.local_name, nick, font);
+            .sync(&world.scoreboard, &self.local_name, nick, &board_font);
         self.tags.sync(world, &self.local_name, nick, font);
         if self.tab_down {
             self.tab.sync(
@@ -316,7 +351,7 @@ impl ServerUi {
                 (&self.local_name, nick),
                 (self.header_generation, &self.header, &self.footer),
                 width,
-                font,
+                &font.faced(self.style.tab.face),
             );
         }
     }
@@ -361,15 +396,18 @@ impl ServerUi {
             let placement = layout
                 .filter(|_| self.style.board_editable)
                 .and_then(|(config, _)| config.saved_placement(mako_mods::SCOREBOARD));
-            self.sidebar.draw(ui, font, self.style.board, placement);
+            let font = font.faced(self.style.board.face);
+            self.sidebar.draw(ui, &font, self.style.board, placement);
         }
         if !self.style.boss_editable || !in_editor {
             let placement = layout
                 .filter(|_| self.style.boss_editable)
                 .and_then(|(config, _)| config.saved_placement(mako_mods::BOSS_BAR));
-            self.boss.draw(ui, font, self.style.boss, placement);
+            let font = font.faced(self.style.boss.face);
+            self.boss.draw(ui, &font, self.style.boss, placement);
         }
         if !covered {
+            let font = &*font.faced(self.style.titles.face);
             if self.style.titles.action_bar && !self.style.action_bar_moved {
                 self.action_bar.draw(ui, font);
             }
@@ -377,7 +415,8 @@ impl ServerUi {
         }
         if self.tab_down && !self.hide_tab {
             let start = ui.vertex_count();
-            self.tab.draw(ui, font, self.style.tab);
+            self.tab
+                .draw(ui, &font.faced(self.style.tab.face), self.style.tab);
             if self.style.tab.slide {
                 self.slide_tab(ui, start);
             }
@@ -587,6 +626,36 @@ mod tests {
         assert_eq!(chat::plain(&tags.own().unwrap().name), "[VIP] Me");
         tags.sync(&world, "You", None, &font);
         assert_eq!(chat::plain(&tags.own().unwrap().name), "You");
+    }
+
+    #[test]
+    fn zetten_the_ping_over_the_name_needs_the_option_and_a_ping() {
+        let mut world = World::new();
+        let player = |uuid, name: &str, ping| PlayerInfo {
+            uuid,
+            name: name.into(),
+            properties: Vec::new(),
+            gamemode: 0,
+            ping,
+            display_name: None,
+            textures: None,
+        };
+        world.players.apply(PlayerListUpdate::Add(vec![
+            player(1, "Near", 42),
+            player(2, "Far", 300),
+            player(3, "Npc", 0),
+        ]));
+        let font = BitmapFont::from_atlas(&[]);
+        let mut tags = NameTags::default();
+        tags.sync(&world, "Near", None, &font);
+        assert!(tags.get(1).unwrap().ping.is_none());
+        tags.set_extras(None, true);
+        tags.sync(&world, "Near", None, &font);
+        let color = |tag: &TagSpans| tag.ping.as_ref().map(|label| label.glyphs[0].2);
+        assert_eq!(color(tags.get(1).unwrap()), Some(rgb(0x55ff55)));
+        assert_eq!(color(tags.get(2).unwrap()), Some(rgb(0xff5555)));
+        assert_eq!(color(tags.get(3).unwrap()), None);
+        assert_eq!(color(tags.own().unwrap()), Some(rgb(0x55ff55)));
     }
 
     #[test]

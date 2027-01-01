@@ -147,7 +147,9 @@ fn lightmap(sky: f32, block: f32) -> vec3<f32> {
     let inv = vec3<f32>(1.0) - c;
     let boosted = vec3<f32>(1.0) - inv * inv * inv * inv;
     c = mix(c, boosted, frame.light.y);
-    return clamp(c * 0.96 + 0.03, vec3<f32>(0.0), vec3<f32>(1.0));
+    // Fullbright: gamma above the game's limit, and a least brightness for every channel.
+    let least = select(0.0, min(0.55 + frame.light.y * 0.03, 1.0), frame.light.y > 1.0);
+    return clamp(c * 0.96 + 0.03, vec3<f32>(least), vec3<f32>(1.0));
 }
 
 @vertex

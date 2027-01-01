@@ -1253,7 +1253,9 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
         "mods-hud" | "inventory-hud" | "mods-glass" => None,
         "peakstone-catalog" => Some(ModPage::Peakstone),
         "mods-hub" | "mods-menu" | "mods-menu-icons" | "mods-mixed" | "mods-hover"
-        | "mods-server" | "mods-sakura" | "mods-sidebar" | "mods-profiles" => Some(ModPage::Mods),
+        | "mods-server" | "mods-sakura" | "mods-sidebar" | "mods-profiles" | "mods-public" => {
+            Some(ModPage::Mods)
+        }
         section if section.starts_with("settings-") => Some(ModPage::Settings),
         later if later.starts_with("mods-menu-icons-") => Some(ModPage::Mods),
         "crosshair-editor" | "crosshair-settings" => Some(ModPage::Mod(
@@ -1405,6 +1407,12 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
         };
         if wanted {
             config.set_enabled(info.id, true);
+        }
+    }
+    if let Some(face) = photo_face() {
+        for info in mako_mods::BUILTIN {
+            let face = mako_mods::SettingValue::Choice(face.number().into());
+            config.set_value(info.id, "font", face);
         }
     }
     // Só os mods pedidos, com o exemplo de cada um.
@@ -3666,6 +3674,7 @@ fn mobs_scene(renderer: &mut Renderer, icons: &ItemIcons, name: &str) {
 }
 
 fn nametag_scene(renderer: &mut Renderer, font: &BitmapFont) {
+    let font = &*font.faced(photo_face());
     let styles = [
         (2.0, "Vanilla", LabelStyle::default()),
         (
@@ -3719,6 +3728,12 @@ fn nametag_scene(renderer: &mut Renderer, font: &BitmapFont) {
             style,
         );
     }
+}
+
+/// A fonte de `ZETTEN_FOTO_FONTE`, de 0 (a do jogo) a 11.
+fn photo_face() -> Option<crate::font::Face> {
+    let choice = std::env::var("ZETTEN_FOTO_FONTE").ok()?.parse().ok()?;
+    crate::font::Face::from_choice(choice)
 }
 
 /// Nomes e holograma como os do Mush, com símbolos e acentos que não estão na folha `ascii.png`.
@@ -3785,13 +3800,15 @@ fn own_nametag_scene(renderer: &mut Renderer, font: &BitmapFont, textured: bool)
             name: "ZETTEN".to_string(),
             properties: Vec::new(),
             gamemode: 0,
-            ping: 0,
+            ping: 42,
             display_name: None,
             textures: None,
         },
     ]));
     let mut tags = crate::server_ui::NameTags::default();
+    tags.set_extras(photo_face(), std::env::var("ZETTEN_FOTO_PING").is_ok());
     tags.sync(&world, "ZETTEN", None, font);
+    let font = tags.font(font);
     let Some(tag) = tags.get(0) else {
         return;
     };
@@ -3829,6 +3846,16 @@ fn own_nametag_scene(renderer: &mut Renderer, font: &BitmapFont, textured: bool)
         (false, badge),
         LabelStyle::default(),
     );
+    if let Some(ping) = &tag.ping {
+        mesh.label_styled(
+            mako_render::name_tag_anchor(feet, false) + Vec3::Y * crate::app::PING_LIFT,
+            (Vec3::NEG_X, Vec3::Y),
+            ping.width,
+            (ping.glyphs.iter().copied(), ping.lines.iter().copied()),
+            (false, false),
+            LabelStyle::default(),
+        );
+    }
     for (at, (outfit, badge)) in others.into_iter().enumerate() {
         // Um de cada lado, cada vez mais longe.
         let side = if at % 2 == 0 { 1.0 } else { -1.0 } * (at / 2 + 1) as f32 * 1.7;
@@ -4240,6 +4267,12 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
             ..SkyState::default()
         });
     }
+    if let Ok(level) = std::env::var("ZETTEN_FOTO_CLARO") {
+        renderer.set_fullbright(level.parse().unwrap_or(10.0), true);
+    }
+    if std::env::var("ZETTEN_FOTO_ANTIGO").is_ok() {
+        renderer.entities_mut().set_old_block(true);
+    }
     if scene.name == Some("lighting-end") {
         renderer.set_sky_state(SkyState {
             time: 18000.0,
@@ -4483,6 +4516,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         hud.set_lang(lang.clone());
         // `pause-server`: the pause menu of a multiplayer game ("Disconnect" instead of "Save and Quit to Title").
         hud.local = name != "pause-server";
+        hud.friends_waiting.0 = 3;
         // The session id of the recorded real frame: it seeds the ore pattern behind the map.
         hud.achievements = mako_client_base::achievements::Map::new("Player298");
         hud.screen = match name {
@@ -4942,6 +4976,20 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
                 }
             }
             Some("mods-profiles") => menu.show_profile_code_copied(mods),
+            Some("mods-public") => {
+                let entry = |code: &str, title: &str, uses| mako_auth::PublicProfile {
+                    code: code.into(),
+                    title: title.into(),
+                    author: "Jogador".into(),
+                    uses,
+                };
+                let list = vec![
+                    entry("ZX7K2P", "PvP limpo", 41),
+                    entry("QW3E4R", "BedWars", 18),
+                    entry("AB12CD", "Só o necessário", 5),
+                ];
+                menu.show_public_profiles(list, mods);
+            }
             Some(later) if later.starts_with("mods-menu-icons-") => {
                 if let Some(page) = later.rsplit('-').next().and_then(|n| n.parse().ok()) {
                     menu.scroll_mods_page(page);
@@ -5084,6 +5132,80 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         }
         accounts.set_cursor(scene.cursor.unwrap_or((-1.0, -1.0)));
         accounts
+    });
+    // Os amigos de `ZETTEN_NUVEM` na conta `ZETTEN_ACCOUNT_NICK`; `ZETTEN_FOTO_AMIGO` é a conversa aberta.
+    #[cfg(feature = "dev")]
+    let mut friends = (scene.name == Some("zetten-amigos")).then(|| {
+        let read = |name| std::env::var(name).unwrap_or_default();
+        let cloud =
+            mako_auth::ZettenCloud::new(mako_auth::Endpoints::default(), &read("ZETTEN_NUVEM"));
+        let mut friends = crate::zetten_friends::Friends::new(cloud.ok());
+        let token = read("ZETTEN_ACCOUNT_TOKEN");
+        let player = mako_auth::Player {
+            name: read("ZETTEN_ACCOUNT_NICK"),
+            uuid: String::new(),
+            session: None,
+            zetten: mako_auth::valid_account_token(&token).then(|| mako_auth::Secret::new(token)),
+        };
+        friends.wait(&player, |_| true);
+        friends.tick(std::time::Instant::now(), Some(&player));
+        let folder = std::env::var_os("ZETTEN_FOTO_PRINTS").map(std::path::PathBuf::from);
+        let mut screen = crate::zetten_friends_screen::FriendsScreen::new(&mut friends, folder);
+        friends.wait(&player, |friends| friends.loaded || !friends.usable());
+        let chat = read("ZETTEN_FOTO_AMIGO");
+        let found = friends.friends.iter().find(|person| person.name == chat);
+        if let Some(id) = found.map(|person| person.id.clone()) {
+            friends.open_chat(&id);
+            friends.wait(&player, |friends| friends.messages().is_some());
+        }
+        screen.poll(&mut friends);
+        let pose = read("ZETTEN_FOTO_POSE");
+        screen.pose(&mut friends, &pose);
+        if pose == "shots" {
+            friends.wait(&player, |friends| friends.shots().is_some());
+        }
+        if pose == "toast" {
+            friends.show_toast("bora 2v2 agora?");
+        }
+        // Manda uma print e um texto de verdade, e espera a resposta ao vivo de quem estiver do outro lado.
+        if pose == "send" {
+            let print = std::path::Path::new(&read("ZETTEN_FOTO_PRINTS")).join("mods-hud.png");
+            friends.attach(print);
+            friends.wait(&player, |friends| friends.image.is_some());
+            screen.poll(&mut friends);
+            for text in ["olha a minha", "e agora só o texto"] {
+                screen.say(&mut friends, text);
+                friends.wait(&player, |friends| !friends.sending);
+                screen.poll(&mut friends);
+            }
+            let heard = |friends: &crate::zetten_friends::Friends| {
+                let last = friends.messages().and_then(|list| list.last());
+                last.is_some_and(|message| message.text == "recebi")
+                    && friends.friends.iter().any(|person| person.unread > 1)
+            };
+            friends.wait(&player, heard);
+            screen.poll(&mut friends);
+            let texts = friends.messages().unwrap_or_default().iter();
+            let texts: Vec<_> = texts.map(|message| message.text.as_str()).collect();
+            println!("ao vivo: {} {texts:?}", heard(&friends));
+        }
+        screen.set_cursor(scene.cursor.unwrap_or((-1.0, -1.0)));
+        let side = crate::zetten_friends::SHEET;
+        renderer.set_theme_image((side, side), &vec![0; (side * side * 4) as usize]);
+        // O primeiro desenho pede as fotos e os rostos; depois de chegarem, o da foto os acha prontos.
+        for _ in 0..6 {
+            let ui = renderer.ui_mut();
+            ui.begin(width, height, scale);
+            screen.draw(ui, &mut friends, 0xffff_ffff);
+            friends.draw_toast(ui);
+            friends.wait(&player, crate::zetten_friends::Friends::settled);
+            for patch in friends.take_patches() {
+                renderer.patch_theme_image(patch.at, patch.pixels.size, &patch.pixels.rgba);
+            }
+            friends.place_faces(|key, png| skins.embedded_skin(key, png));
+            skins.pump(&renderer);
+        }
+        (screen, friends)
     });
     #[cfg(feature = "dev")]
     let mut replay_player = scene
@@ -5288,6 +5410,13 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         accounts.draw(ui, 0xffff_ffff);
     }
     #[cfg(feature = "dev")]
+    if let Some((screen, friends)) = &mut friends {
+        ui.split_for_blur();
+        crate::zetten_packs::PacksScreen::draw_back(ui, true, 1.0);
+        screen.draw(ui, friends, 0xffff_ffff);
+        friends.draw_toast(ui);
+    }
+    #[cfg(feature = "dev")]
     if let Some((player, shown)) = &mut replay_player {
         let accent = crate::zetten_ui::accent(mako_mods::ModConfig::default().accent);
         player.draw(ui, shown, accent);
@@ -5353,6 +5482,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
                 title.set_own_face(own, 0xffff_ffff);
             }
         }
+        title.set_friends_waiting(3);
         title.set_wallpaper(title_wallpaper);
         title.set_panorama(panorama_ready);
         title.set_launcher_look(snapshot_look.clone(), 1);

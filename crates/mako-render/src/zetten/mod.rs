@@ -481,6 +481,8 @@ impl Dress {
             "aura_wind" => aura_fx::WIND,
             "aura_feather" => aura_fx::FEATHER,
             "aura_heart" => aura_fx::HEART,
+            "aura_sakura" => aura_fx::SAKURA,
+            "aura_shadow" => aura_fx::SHADOW,
             _ => {
                 self.aura = None;
                 return;
@@ -759,7 +761,12 @@ mod tests {
             }
             worst
         };
-        for kind in [aura_fx::WIND, aura_fx::FEATHER] {
+        for kind in [
+            aura_fx::WIND,
+            aura_fx::FEATHER,
+            aura_fx::SAKURA,
+            aura_fx::SHADOW,
+        ] {
             let (young, old) = (worst(kind, 1), worst(kind, 40));
             assert!(old < young * 1.5 + 0.05, "{kind}: {young} {old}");
         }

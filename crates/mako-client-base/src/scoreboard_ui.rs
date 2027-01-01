@@ -54,7 +54,7 @@ struct SidebarLine {
 
 #[derive(Debug, Default)]
 pub struct Sidebar {
-    key: Option<(u64, Option<String>, Option<String>)>,
+    key: Option<(u64, Option<String>, Option<String>, u64)>,
     lines: Vec<SidebarLine>,
     title: Vec<Span>,
     title_width: f32,
@@ -74,8 +74,9 @@ pub fn sidebar_objective<'a>(board: &'a Scoreboard, local: &str) -> Option<&'a s
 
 impl Sidebar {
     pub fn preview(font: &BitmapFont) -> &'static Self {
-        static SAMPLE: OnceLock<Sidebar> = OnceLock::new();
-        SAMPLE.get_or_init(|| {
+        // As larguras mudam com a fonte escolhida no mod.
+        static SAMPLES: [OnceLock<Sidebar>; 12] = [const { OnceLock::new() }; 12];
+        SAMPLES[font.face().map_or(0, |face| usize::from(face.number()))].get_or_init(|| {
             let mut board = Scoreboard::default();
             board.apply_objective(
                 "preview",
@@ -100,6 +101,7 @@ impl Sidebar {
             board.generation(),
             objective.map(str::to_owned),
             nick.map(str::to_owned),
+            font.generation(),
         );
         if self.key.as_ref() == Some(&key) {
             return;
@@ -346,7 +348,7 @@ struct TabEntry {
 pub struct TabList {
     // vanilla only draws heads on encrypted connections, and online mode does not exist yet
     pub heads: bool,
-    key: Option<(u64, u64, u64, i32, Option<String>)>,
+    key: Option<(u64, u64, u64, i32, Option<String>, u64)>,
     entries: Vec<TabEntry>,
     hearts: Option<bool>,
     max_name: f32,
@@ -356,6 +358,19 @@ pub struct TabList {
     badges: FxHashSet<u128>,
     own_icon: Option<u16>,
     icons: Vec<(u128, u16)>,
+}
+
+/// Um NPC que o servidor pôs na lista só para o jogo baixar a skin dele, e tira alguns segundos depois: sem modo de jogo
+/// e sem nome, ou com o nome embaralhado. As linhas vazias que um servidor usa para arrumar a lista têm modo de jogo.
+fn is_npc(info: &PlayerInfo) -> bool {
+    info.gamemode < 0
+        && match &info.display_name {
+            Some(json) => {
+                let shown = chat::parse(json, &chat::Translations::default());
+                chat::plain(&shown).trim().is_empty()
+            }
+            None => info.name.starts_with('§'),
+        }
 }
 
 fn compare(board: &Scoreboard, a: &PlayerInfo, b: &PlayerInfo) -> Ordering {
@@ -477,6 +492,7 @@ impl TabList {
             header_footer.0,
             width as i32,
             nick.map(str::to_owned),
+            font.generation(),
         );
         if self.key.as_ref() == Some(&key) {
             return;
@@ -484,7 +500,10 @@ impl TabList {
         self.key = Some(key);
         let objective = board.objective_in_slot(SLOT_LIST);
         self.hearts = objective.map(|(_, o)| o.kind == ObjectiveKind::Hearts);
-        let mut sorted: Vec<&PlayerInfo> = players.iter().collect();
+        let mut sorted: Vec<&PlayerInfo> = players
+            .iter()
+            .filter(|info| info.name == local || !is_npc(info))
+            .collect();
         sorted.sort_by(|a, b| compare(board, a, b));
         self.entries.clear();
         self.max_name = 0.0;
@@ -815,7 +834,8 @@ mod tests {
             },
         );
         let mut sidebar = Sidebar::default();
-        sidebar.sync(&board, "me", None, &font());
+        let kept = font();
+        sidebar.sync(&board, "me", None, &kept);
         assert_eq!(sidebar.lines.len(), 2);
         assert_eq!(chat::plain(&sidebar.lines[0].name), "[T] alice");
         assert_eq!(sidebar.lines[1].score, "9");
@@ -823,8 +843,11 @@ mod tests {
         let longest = font().width("[T] alice") + font().width(": 3");
         assert!((sidebar.width - longest).abs() < 1e-3);
         let key = sidebar.key.clone();
-        sidebar.sync(&board, "me", None, &font());
+        sidebar.sync(&board, "me", None, &kept);
         assert_eq!(sidebar.key, key);
+        // Outra fonte tem outras medidas.
+        sidebar.sync(&board, "me", None, &font());
+        assert_ne!(sidebar.key, key);
         let mut ui = Ui::new();
         ui.begin(1280, 720, 3.0);
         sidebar.draw(
@@ -981,10 +1004,11 @@ mod tests {
         let mut board = board();
         board.set_score("Me", "side", 4);
         let mut sidebar = Sidebar::default();
-        sidebar.sync(&board, "Me", Some("§aYou"), &font());
+        let kept = font();
+        sidebar.sync(&board, "Me", Some("§aYou"), &kept);
         assert_eq!(chat::plain(&sidebar.lines[0].name), "You");
         let key = sidebar.key.clone();
-        sidebar.sync(&board, "Me", Some("§aYou"), &font());
+        sidebar.sync(&board, "Me", Some("§aYou"), &kept);
         assert_eq!(sidebar.key, key);
         sidebar.sync(&board, "Me", Some("Ghost"), &font());
         assert_eq!(chat::plain(&sidebar.lines[0].name), "Ghost");
@@ -1123,6 +1147,33 @@ mod tests {
     fn heads_widen_the_rows_only_when_enabled() {
         assert_eq!(tab_with_skins(true).head_width(), 9.0);
         assert_eq!(tab_with_skins(false).head_width(), 0.0);
+    }
+
+    #[test]
+    fn zetten_npcs_without_a_name_stay_out_of_the_tab_list() {
+        let npc = |uuid, name: &str, shown: Option<&str>| {
+            let mut npc = info(uuid, name, -1, 0);
+            npc.display_name = shown.map(str::to_owned);
+            npc
+        };
+        let blank = Some("{\"text\":\"\"}");
+        let mut filler = npc(4, "filler", blank);
+        filler.gamemode = 0;
+        let mut players = PlayerList::default();
+        players.apply(PlayerListUpdate::Add(vec![
+            npc(1, "addfd663", blank),
+            npc(2, "§ke95a7565", None),
+            npc(3, "Shop", Some("{\"text\":\"Loja\"}")),
+            filler,
+            npc(5, "Me", blank),
+            info(6, "Other", 0, 5),
+        ]));
+        let mut tab = TabList::default();
+        let (board, font) = (Scoreboard::default(), font());
+        tab.sync(&players, &board, ("Me", None), (0, &[], &[]), 427.0, &font);
+        let mut shown: Vec<u128> = tab.entries.iter().map(|e| e.uuid).collect();
+        shown.sort_unstable();
+        assert_eq!(shown, [3, 4, 5, 6]);
     }
 
     #[test]

@@ -3,10 +3,13 @@ use std::io::{Read, Write};
 use std::path::Path;
 
 use mako_mods::{
-    BUILTIN, CHUNK_BORDERS, CPS, CUSTOM_SKY, ENVIRONMENT, FPS, HEALTH_INDICATOR, MENU_BLUR,
-    MOTION_BLUR, ModConfig, PARTICLE_CHANGER,
+    BUILTIN, CAPE_PHYSICS, CHUNK_BORDERS, COLOR_SATURATION, CPS, CUSTOM_SKY, ENVIRONMENT, FPS,
+    HEALTH_INDICATOR, ITEM_PHYSICS, KILL_EFFECTS, MENU_BLUR, MOTION_BLUR, ModConfig,
+    PARTICLE_CHANGER, SKIN_3D,
 };
 use serde_json::{Map, Value};
+
+use crate::game_options::{GameOptions, PerformancePreset};
 
 pub const MAX_NAME_CHARS: usize = 20;
 pub const MAX_PROFILES: usize = 16;
@@ -16,7 +19,12 @@ pub const LOW_END_NAME: &str = "Low-end";
 const MAX_FILE_BYTES: u64 = MAX_PROFILES as u64 * mako_mods::MAX_CONFIG_BYTES;
 const VERSION: u64 = 1;
 const LOW_END_KEEP: [&str; 2] = [FPS, CPS];
-const LOW_END_OFF: [&str; 7] = [
+const LOW_END_OFF: [&str; 12] = [
+    CAPE_PHYSICS,
+    COLOR_SATURATION,
+    ITEM_PHYSICS,
+    KILL_EFFECTS,
+    SKIN_3D,
     MOTION_BLUR,
     PARTICLE_CHANGER,
     MENU_BLUR,
@@ -72,6 +80,8 @@ pub fn clean_name(text: &str) -> Result<String, ProfileError> {
 pub struct Profile {
     pub name: String,
     pub config: ModConfig,
+    /// O perfil de FPS máximo: enquanto ele está em uso, as opções de vídeo ficam no mínimo.
+    pub fast: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -80,6 +90,8 @@ pub struct ProfileStore {
     active: usize,
     /// Server key (see [`server_key`]) to the profile name used there.
     servers: std::collections::BTreeMap<String, String>,
+    /// As opções de vídeo de antes do perfil de FPS máximo, para voltarem quando ele sair.
+    video: Option<String>,
 }
 
 /// Most servers a player can tie to a profile.
@@ -129,14 +141,17 @@ impl ProfileStore {
                 Profile {
                     name: DEFAULT_NAME.to_string(),
                     config: current.clone(),
+                    fast: false,
                 },
                 Profile {
                     name: LOW_END_NAME.to_string(),
                     config: low_end(current),
+                    fast: true,
                 },
             ],
             active: 0,
             servers: std::collections::BTreeMap::new(),
+            video: None,
         }
     }
 
@@ -162,7 +177,11 @@ impl ProfileStore {
                 continue;
             };
             if self.profiles.len() < MAX_PROFILES && !self.taken(&name, None) {
-                self.profiles.push(Profile { name, config });
+                self.profiles.push(Profile {
+                    name,
+                    config,
+                    fast: false,
+                });
             }
         }
     }
@@ -229,7 +248,10 @@ impl ProfileStore {
             else {
                 continue;
             };
-            profiles.push(Profile { name, config });
+            // Os arquivos de antes não diziam qual é o de FPS máximo.
+            let fast = entry.get("fast").and_then(Value::as_bool);
+            let fast = fast.unwrap_or_else(|| same_name(&name, LOW_END_NAME));
+            profiles.push(Profile { name, config, fast });
         }
         if profiles.is_empty() {
             return None;
@@ -255,10 +277,12 @@ impl ProfileStore {
                 servers.insert(key, profile.name.clone());
             }
         }
+        let video = root.get("video").and_then(Value::as_str);
         Some(Self {
             profiles,
             active,
             servers,
+            video: video.map(str::to_owned),
         })
     }
 
@@ -271,6 +295,7 @@ impl ProfileStore {
                 let mut entry = Map::new();
                 entry.insert("name".into(), Value::from(profile.name.as_str()));
                 entry.insert("config".into(), config);
+                entry.insert("fast".into(), Value::from(profile.fast));
                 Value::Object(entry)
             })
             .collect();
@@ -278,6 +303,9 @@ impl ProfileStore {
         root.insert("version".into(), Value::from(VERSION));
         root.insert("active".into(), Value::from(self.active_name()));
         root.insert("profiles".into(), Value::Array(profiles));
+        if let Some(video) = &self.video {
+            root.insert("video".into(), Value::from(video.as_str()));
+        }
         if !self.servers.is_empty() {
             let servers: Map<String, Value> = self
                 .servers
@@ -325,6 +353,26 @@ impl ProfileStore {
         self.name(self.active).unwrap_or(DEFAULT_NAME)
     }
 
+    /// Acerta as opções de vídeo com o perfil em uso: o de FPS máximo põe tudo no mínimo, e sair dele devolve
+    /// o que havia antes. Diz se mudou alguma coisa.
+    pub fn settle_video(&mut self, game: &mut GameOptions) -> bool {
+        let fast = self.profiles.get(self.active).is_some_and(|p| p.fast);
+        if fast == self.video.is_some() {
+            return false;
+        }
+        if let Some(video) = self.video.take() {
+            game.apply_lines(&video);
+            return true;
+        }
+        let before = game.to_text();
+        game.apply_preset(PerformancePreset::MaxFps);
+        game.vsync = false;
+        let after = game.to_text();
+        let changed = before.lines().zip(after.lines()).filter(|(a, b)| a != b);
+        self.video = Some(changed.map(|(line, _)| format!("{line}\n")).collect());
+        true
+    }
+
     pub fn remember(&mut self, live: &ModConfig) {
         if let Some(profile) = self.profiles.get_mut(self.active) {
             profile.config = live.clone();
@@ -349,9 +397,12 @@ impl ProfileStore {
             return Err(ProfileError::Exists);
         }
         self.remember(live);
+        // É uma cópia do que está em uso, com o vídeo do jeito que está.
+        let fast = self.profiles.get(self.active).is_some_and(|p| p.fast);
         self.profiles.push(Profile {
             name,
             config: live.clone(),
+            fast,
         });
         self.active = self.profiles.len() - 1;
         Ok(())
@@ -442,6 +493,7 @@ impl ProfileStore {
         self.profiles.push(Profile {
             name: unique.clone(),
             config,
+            fast: false,
         });
         self.active = self.profiles.len() - 1;
         Ok(unique)
@@ -566,6 +618,27 @@ mod tests {
         );
         assert_eq!(store.active_name(), DEFAULT_NAME);
         assert_eq!(store.profiles[0].config, live());
+    }
+
+    #[test]
+    fn zetten_the_fast_profile_drops_the_video_and_gives_it_back() {
+        let mut store = ProfileStore::starting(&live());
+        let mut game = GameOptions::default();
+        game.render_distance = 10;
+        game.fov = 90.0;
+        let own = game.clone();
+        assert!(!store.settle_video(&mut game), "o Padrão não mexe no vídeo");
+        store.switch(1, &live()).unwrap();
+        assert!(store.settle_video(&mut game));
+        assert!(!game.vsync && game.render_distance < 10);
+        assert_eq!(game.performance_preset(), Some(PerformancePreset::MaxFps));
+        assert_eq!(game.fov.to_bits(), own.fov.to_bits());
+        // Fechar o jogo no perfil de FPS não perde o que havia antes.
+        let mut store = ProfileStore::parse(&store.to_json()).unwrap();
+        assert!(!store.settle_video(&mut game));
+        store.switch(0, &live()).unwrap();
+        assert!(store.settle_video(&mut game));
+        assert_eq!(game, own);
     }
 
     #[test]

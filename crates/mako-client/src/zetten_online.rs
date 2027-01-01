@@ -135,7 +135,7 @@ enum News {
     SignedIn(String, Result<Secret, CloudError>),
 }
 
-fn work(mut cloud: ZettenCloud, jobs: &Receiver<Job>, news: &Sender<News>) {
+fn work(cloud: ZettenCloud, jobs: &Receiver<Job>, news: &Sender<News>) {
     while let Ok(job) = jobs.recv() {
         let done = match job {
             Job::Sync {
@@ -174,10 +174,7 @@ struct Worker {
 }
 
 impl Worker {
-    fn start(base: &str) -> Option<Self> {
-        let cloud = ZettenCloud::new(Endpoints::default(), base)
-            .map_err(|error| log::warn!("cosméticos dos outros desligados: {error}"))
-            .ok()?;
+    fn start(cloud: ZettenCloud) -> Option<Self> {
         let (jobs, orders) = channel();
         let (out, news) = channel();
         std::thread::Builder::new()
@@ -191,6 +188,7 @@ impl Worker {
 
 #[derive(Default)]
 pub struct Online {
+    cloud: Option<ZettenCloud>,
     worker: Option<Worker>,
     file: Option<PathBuf>,
     account: Option<Account>,
@@ -245,8 +243,12 @@ impl Online {
             }
             Account::read(&std::fs::read_to_string(file).ok()?)
         };
+        let cloud = ZettenCloud::new(Endpoints::default(), base)
+            .map_err(|error| log::warn!("o serviço do ZETTEN ficou desligado: {error}"))
+            .ok();
         Self {
-            worker: Worker::start(base),
+            worker: cloud.clone().and_then(Worker::start),
+            cloud,
             account: account.or_else(saved),
             file,
             ..Self::default()
@@ -272,6 +274,16 @@ impl Online {
         if let Err(error) = done {
             log::warn!("a sessão da conta ZETTEN não foi guardada: {error}");
         }
+    }
+
+    /// O cliente do serviço, para as outras partes usarem a mesma entrada.
+    pub fn cloud(&self) -> Option<ZettenCloud> {
+        self.cloud.clone()
+    }
+
+    /// Quem está jogando, como foi visto da última vez.
+    pub fn player(&self) -> Option<&Player> {
+        self.player.as_ref()
     }
 
     pub fn account(&self) -> &AccountView {

@@ -12,9 +12,10 @@ const CORNER_GAP: f32 = 5.0;
 const EDGE: f32 = 8.0;
 const ROWS: f32 = 5.0;
 const RELOAD: &str = "Recarregar texturas";
+const FRIENDS: &str = "Amigos";
 const TRACKING: f32 = 1.2;
-/// A largura do botão de recarregar antes do primeiro desenho.
-pub const RELOAD_WIDTH: f32 = 130.0;
+/// A largura dos botões de recarregar e de amigos antes do primeiro desenho.
+pub const WIDTHS: (f32, f32) = (130.0, 70.0);
 
 type Icon = &'static [u8];
 
@@ -38,6 +39,7 @@ enum Place {
     Center(usize),
     Corner(usize),
     Reload(usize),
+    Friends(usize),
 }
 
 struct Layout {
@@ -69,11 +71,12 @@ fn layout((w, h): (f32, f32)) -> Layout {
 }
 
 /// Todos os botões. `local`: num mundo do próprio jogador, que não tem servidor para trocar.
-pub fn spots(size: (f32, f32), local: bool, reload_width: f32) -> Vec<Spot> {
+pub fn spots(size: (f32, f32), local: bool, widths: (f32, f32)) -> Vec<Spot> {
+    let (reload_width, friends_width) = widths;
     let l = layout(size);
     let c = l.column;
     let half = (c.w - l.gap) / 2.0;
-    let mut spots = Vec::with_capacity(12);
+    let mut spots = Vec::with_capacity(13);
     let mut center = |row: f32, side: Option<usize>, label, icon, action| {
         let y = c.y + row * (l.button + l.gap);
         let (x, w) = match side {
@@ -124,21 +127,40 @@ pub fn spots(size: (f32, f32), local: bool, reload_width: f32) -> Vec<Spot> {
         icon: Some(icons::RESET),
         place: Place::Reload(CORNERS.len()),
     });
+    spots.push(Spot {
+        rect: area(size.0 - friends_width - EDGE, EDGE, friends_width, CORNER),
+        action: MenuAction::Friends,
+        label: FRIENDS,
+        icon: Some(icons::FRIENDS),
+        place: Place::Friends(CORNERS.len()),
+    });
     spots
 }
 
-pub fn click(size: (f32, f32), local: bool, reload: f32, cursor: (f32, f32)) -> Option<MenuAction> {
-    spots(size, local, reload)
+pub fn click(
+    size: (f32, f32),
+    local: bool,
+    widths: (f32, f32),
+    cursor: (f32, f32),
+) -> Option<MenuAction> {
+    spots(size, local, widths)
         .into_iter()
         .find(|spot| spot.rect.contains(cursor))
         .map(|spot| spot.action)
 }
 
-/// Desenha o menu; `t` é a entrada, de 0 a 1. Devolve a largura do botão de recarregar.
-pub fn draw(ui: &mut Ui, local: bool, cursor: (f32, f32), t: f32) -> f32 {
+/// Desenha o menu; `t` é a entrada, de 0 a 1, e `waiting` o número no botão de amigos com a cor dele. Devolve as
+/// larguras dos botões de recarregar e de amigos.
+pub fn draw(
+    ui: &mut Ui,
+    local: bool,
+    cursor: (f32, f32),
+    t: f32,
+    waiting: (u32, u32),
+) -> (f32, f32) {
     let size = ui.size();
     let (w, h) = size;
-    let reload = z::width(ui, RELOAD) + 34.0;
+    let widths = (z::width(ui, RELOAD) + 34.0, z::width(ui, FRIENDS) + 34.0);
     let dark = |alpha: f32| (alpha * t).round() as u32;
     z::rounded(ui, area(0.0, 0.0, w, h), 0.0, dark(80.0) << 24 | 0x06_0606);
     let top = (h * 0.55).round();
@@ -146,13 +168,15 @@ pub fn draw(ui: &mut Ui, local: bool, cursor: (f32, f32), t: f32) -> f32 {
     ui.gradient_rect((0.0, top, w, h - top), shades, 0.0);
     let content = ui.vertex_count();
     let mut tip = None;
-    for spot in spots(size, local, reload) {
+    for spot in spots(size, local, widths) {
         let (shown, drop) = match spot.place {
             Place::Center(i) => {
                 let shown = ease(t * 1.8 - 0.08 * (i as f32 + 1.0));
                 (shown, (1.0 - shown) * 8.0)
             }
-            Place::Corner(i) | Place::Reload(i) => (ease(t * 1.8 - 0.35 - 0.04 * i as f32), 0.0),
+            Place::Corner(i) | Place::Reload(i) | Place::Friends(i) => {
+                (ease(t * 1.8 - 0.35 - 0.04 * i as f32), 0.0)
+            }
         };
         let hover = z::glow(spot.rect, spot.rect.contains(cursor));
         if shown <= 0.01 {
@@ -172,6 +196,9 @@ pub fn draw(ui: &mut Ui, local: bool, cursor: (f32, f32), t: f32) -> f32 {
             hover,
             false,
         );
+        if matches!(spot.place, Place::Friends(_)) {
+            z::badge(ui, r, waiting.0, waiting.1);
+        }
         ui.fade_since(start, shown);
         if corner && hover > 0.05 {
             tip = Some((r, spot.label, hover));
@@ -184,7 +211,7 @@ pub fn draw(ui: &mut Ui, local: bool, cursor: (f32, f32), t: f32) -> f32 {
         draw_tip(ui, r, label, hover);
     }
     ui.fade_since(content, t);
-    reload
+    widths
 }
 
 /// A dica em cima do botão; sem espaço em cima, embaixo.
@@ -242,7 +269,7 @@ mod tests {
     fn zetten_pause_buttons_fit_and_never_touch() {
         for size in SIZES {
             for local in [false, true] {
-                let spots = spots(size, local, RELOAD_WIDTH);
+                let spots = spots(size, local, WIDTHS);
                 for (i, a) in spots.iter().enumerate() {
                     let r = a.rect;
                     assert!(r.x >= 0.0 && r.x + r.w <= size.0, "{} {size:?}", a.label);
@@ -264,7 +291,7 @@ mod tests {
     #[test]
     fn zetten_pause_has_the_buttons_of_the_java_menu() {
         let labels = |local| -> Vec<&str> {
-            spots((640.0, 360.0), local, RELOAD_WIDTH)
+            spots((640.0, 360.0), local, WIDTHS)
                 .iter()
                 .map(|spot| spot.label)
                 .collect()
@@ -284,6 +311,7 @@ mod tests {
                 "Estatísticas",
                 "Capturas de tela",
                 "Recarregar texturas",
+                "Amigos",
             ]
         );
         assert!(labels(true).contains(&"Salvar e sair"));
@@ -294,11 +322,11 @@ mod tests {
     fn zetten_pause_clicks_reach_their_button() {
         let size = (640.0, 360.0);
         for local in [false, true] {
-            for spot in spots(size, local, RELOAD_WIDTH) {
+            for spot in spots(size, local, WIDTHS) {
                 let at = (spot.rect.x + 1.0, spot.rect.y + 1.0);
-                assert_eq!(click(size, local, RELOAD_WIDTH, at), Some(spot.action));
+                assert_eq!(click(size, local, WIDTHS, at), Some(spot.action));
             }
         }
-        assert_eq!(click(size, false, RELOAD_WIDTH, (320.0, 5.0)), None);
+        assert_eq!(click(size, false, WIDTHS, (320.0, 5.0)), None);
     }
 }

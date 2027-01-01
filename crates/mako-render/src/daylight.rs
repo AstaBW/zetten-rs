@@ -1306,6 +1306,16 @@ pub fn night_vision_scale(color: [f32; 3], strength: f32) -> [f32; 3] {
     color.map(|c| c * (1.0 - strength) + c * scale * strength)
 }
 
+/// O brilho mínimo de cada canal com o Fullbright no nível `level` (2 a 15), como no Java: 10x é 85%, 15x é tudo.
+/// Até 1 é a gama comum do jogo, sem mínimo nenhum.
+pub fn fullbright_floor(level: f32) -> f32 {
+    if level > 1.0 {
+        (0.55 + level * 0.03).min(1.0)
+    } else {
+        0.0
+    }
+}
+
 pub fn night_vision_strength(ticks: i32, partial: f32) -> f32 {
     if ticks <= 0 {
         0.0
@@ -1390,7 +1400,7 @@ impl Lighting {
             let inv = 1.0 - c;
             let boosted = 1.0 - inv * inv * inv * inv;
             let c = c + (boosted - c) * self.gamma;
-            *out = (c * 0.96 + 0.03).clamp(0.0, 1.0);
+            *out = (c * 0.96 + 0.03).clamp(fullbright_floor(self.gamma), 1.0);
         }
         if modern {
             // Measured on pig bodies in the real client (`light_sky_night`, `light_block_night`):
@@ -1517,6 +1527,23 @@ mod lighting_tests {
         assert_eq!(night_vision_strength(0, 0.0), 0.0);
         assert_eq!(night_vision_strength(400, 0.0), 1.0);
         assert!(night_vision_strength(100, 0.5) <= 1.0);
+    }
+
+    #[test]
+    fn zetten_fullbright_lights_every_channel_everywhere() {
+        for sun in [0.0, 1.0] {
+            let lighting = Lighting {
+                sun,
+                gamma: 10.0,
+                ..Lighting::FULL
+            };
+            for (sky, block) in [(0, 0), (15, 0), (4, 3), (0, 15)] {
+                let light = lighting.light(sky, block);
+                assert!(light.iter().all(|c| (0.85..=1.0).contains(c)), "{light:?}");
+            }
+        }
+        assert_eq!(fullbright_floor(1.0), 0.0);
+        assert_eq!(fullbright_floor(15.0), 1.0);
     }
 
     #[test]

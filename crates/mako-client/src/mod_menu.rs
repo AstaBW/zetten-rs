@@ -35,6 +35,7 @@ mod input;
 mod locker;
 mod peakstone;
 mod profiles;
+mod public_profiles;
 mod shop;
 pub use account::AccountRequest;
 pub use profiles::ClipboardRequest;
@@ -351,6 +352,7 @@ enum Flag {
     RecordPackets,
     OwnNameTag,
     DynamicFov,
+    FriendNotices,
     HatReplacesHelmet,
     Vsync,
     LowLatency,
@@ -364,6 +366,7 @@ impl Flag {
             Self::RecordPackets => options.record_packets,
             Self::OwnNameTag => options.own_name_tag,
             Self::DynamicFov => options.dynamic_fov,
+            Self::FriendNotices => options.friend_notices,
             Self::HatReplacesHelmet => options.hat_replaces_helmet,
             Self::ChatColors => options.chat_colors,
             Self::ChatLinks => options.chat_links,
@@ -381,6 +384,7 @@ impl Flag {
             Self::RecordPackets => &mut options.record_packets,
             Self::OwnNameTag => &mut options.own_name_tag,
             Self::DynamicFov => &mut options.dynamic_fov,
+            Self::FriendNotices => &mut options.friend_notices,
             Self::HatReplacesHelmet => &mut options.hat_replaces_helmet,
             Self::ChatColors => &mut options.chat_colors,
             Self::ChatLinks => &mut options.chat_links,
@@ -484,6 +488,7 @@ enum Row {
     Slider(Slider),
     Flag(Flag),
     Cycle(Cycle),
+    FriendsKey,
 }
 
 impl Row {
@@ -496,6 +501,7 @@ impl Row {
                 "Shows the theme picked or made in the launcher's Theme Studio here too: its picture, figure, logo and colors. Edit theme opens the Theme Studio. Picking a built-in theme turns it off."
             }
             Self::Theme => "Picks the picture behind the ZETTEN menus and the title screen.",
+            Self::FriendsKey => "A tecla que abre a tela de amigos durante o jogo.",
             Self::Wallpaper => {
                 "Shows the theme picture, the spinning title panorama or no picture."
             }
@@ -547,6 +553,7 @@ impl Row {
                     "Shows your own name tag above your head in third person. Only you see it."
                 }
                 Flag::DynamicFov => "Widens the view while you sprint or fly, as Minecraft does.",
+                Flag::FriendNotices => "Mostra no canto da tela a mensagem que um amigo mandou.",
                 Flag::HatReplacesHelmet => {
                     "Shows a hat instead of the helmet, for every player you see and you. Off shows the helmet and hides the hat."
                 }
@@ -609,6 +616,7 @@ impl Row {
             Self::ThemeFile => ("Theme file", "Save your look as a file, or open the folder"),
             Self::ThemeEntry(_) => ("Theme file", "Saved in the themes folder"),
             Self::Preset => ("Preset", ""),
+            Self::FriendsKey => ("Tecla de abrir Amigos", "Abre a tela de amigos no jogo"),
             Self::Slider(slider) => match slider {
                 Slider::Fov => ("Field of view", "How wide the camera sees"),
                 Slider::Gamma => ("Brightness", "Lighter dark areas"),
@@ -630,6 +638,10 @@ impl Row {
                 Flag::RecordPackets => ("Record server packets", "Saves what the server sends"),
                 Flag::OwnNameTag => ("Show own nametag", "Your name above you in third person"),
                 Flag::DynamicFov => ("FOV dinâmico", "A visão abre ao correr e fecha no arco"),
+                Flag::FriendNotices => (
+                    "Avisar mensagem de amigo",
+                    "Mostra a mensagem no canto da tela",
+                ),
                 Flag::HatReplacesHelmet => {
                     ("Hats replace helmets", "Show the hat instead of the helmet")
                 }
@@ -829,8 +841,12 @@ enum Help {
     Row(Row),
 }
 
+/// No lugar do número do mod: a tecla de abrir os amigos, que não é de mod nenhum.
+const FRIENDS_KEY: usize = usize::MAX;
+
 fn help_target(hit: Hit) -> Option<Help> {
     match hit {
+        Hit::KeyChip(FRIENDS_KEY, _) => Some(Help::Row(Row::FriendsKey)),
         Hit::Card(i) | Hit::Toggle(i) | Hit::Gear(i) | Hit::Favorite(i) if i != usize::MAX => {
             Some(Help::Mod(i))
         }
@@ -2425,6 +2441,7 @@ impl ModMenu {
     }
 
     pub fn poll_import(&mut self, mods: &mut Mods) -> bool {
+        self.poll_public_profiles(mods);
         let Some(live) = self.importer.as_mut().and_then(Importer::poll) else {
             return false;
         };
@@ -2551,8 +2568,6 @@ impl ModMenu {
         } else {
             keys.release(code)
         };
-        let info = &BUILTIN[index];
-        let key = info.settings[slot].key;
         let bind = match result {
             Capture::Waiting => {
                 self.capture = Some((index, slot, keys));
@@ -2566,8 +2581,16 @@ impl ModMenu {
             Capture::Set(bind) => bind,
         };
         self.capture = None;
-        mods.config.set_value(info.id, key, SettingValue::Key(bind));
-        mods.changed();
+        if index == FRIENDS_KEY {
+            self.game.friends_key = bind;
+            self.game_changed = true;
+            self.pending_save = true;
+        } else {
+            let info = &BUILTIN[index];
+            let key = info.settings[slot].key;
+            mods.config.set_value(info.id, key, SettingValue::Key(bind));
+            mods.changed();
+        }
         Outcome {
             click: true,
             ..Outcome::default()
@@ -6037,6 +6060,8 @@ impl ModMenu {
         self.help_row(ui, rect, text, Help::Row(row));
         let editor = mods.config.hud_editor;
         match row {
+            // Só a tela do ZETTEN mostra esta linha.
+            Row::FriendsKey => {}
             Row::LauncherTheme => {
                 let seg = Self::right_control(rect, 72.0, 14.0);
                 if crate::theme_studio::AVAILABLE {
@@ -7209,7 +7234,7 @@ mod tests {
             Hit::Profile(profiles::ProfileHit::Save),
         );
         let view = menu.profiles_view(&mods).unwrap();
-        assert_eq!(view.names.len(), 3, "Padrão, PC fraco e o novo");
+        assert_eq!(view.names.len(), 3, "Padrão, FPS máximo e o novo");
         click(
             &mut menu,
             &mut mods,

@@ -77,24 +77,25 @@ impl LabelLayout {
         self.obfuscated = false;
         let mut offset = 0.0f32;
         for span in spans {
-            if span.format.obfuscated {
+            let format = font.format(span.format);
+            if format.obfuscated {
                 self.obfuscated = true;
             }
             let start = offset;
             let mut pen = 0.0f32;
             for c in span.text.chars() {
                 let x = pen;
-                let (code, advance, echo) = font.label_char(c, span.format);
+                let (code, advance, echo) = font.label_char(c, format);
                 pen += advance;
                 self.glyphs
-                    .push((code, start + x, span.color, span.format.italic));
+                    .push((code, start + x, span.color, format.italic));
                 if let Some(dx) = echo {
                     self.glyphs
-                        .push((code, start + x + dx, span.color, span.format.italic));
+                        .push((code, start + x + dx, span.color, format.italic));
                 }
             }
             offset += pen;
-            if span.format.strike {
+            if format.strike {
                 self.lines.push(LabelLine {
                     from: start,
                     to: offset,
@@ -102,7 +103,7 @@ impl LabelLayout {
                     color: span.color,
                 });
             }
-            if span.format.underline {
+            if format.underline {
                 self.lines.push(LabelLine {
                     from: start - 1.0,
                     to: offset,
@@ -143,14 +144,15 @@ pub fn span_lines<'a>(
             *offset += font.width_styled(&span.text, span.format.bold);
             Some((start, *offset, span))
         })
-        .flat_map(|(start, end, span)| {
-            let strike = span.format.strike.then_some(LabelLine {
+        .flat_map(move |(start, end, span)| {
+            let format = font.format(span.format);
+            let strike = format.strike.then_some(LabelLine {
                 from: start,
                 to: end,
                 y: 3.0,
                 color: span.color,
             });
-            let underline = span.format.underline.then_some(LabelLine {
+            let underline = format.underline.then_some(LabelLine {
                 from: start - 1.0,
                 to: end,
                 y: 8.0,

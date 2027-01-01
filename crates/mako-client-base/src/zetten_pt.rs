@@ -232,7 +232,7 @@ const WORDS: &[(&str, &str)] = &[
         "Low-detail land past the chunks",
         "Terreno simples ao longe",
     ),
-    ("Low-end", "PC fraco"),
+    ("Low-end", "FPS máximo"),
     ("Master Volume", "Volume geral"),
     ("Match the screen refresh rate", "Acompanha a tela"),
     ("Max FPS", "Mais FPS"),

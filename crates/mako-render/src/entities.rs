@@ -24,12 +24,12 @@ use crate::gpu_skins::{self, SkinBuffers, SkinDraw, SkinInstance, SkinRun};
 use crate::hearts::{self, HeartBar};
 use crate::label_glyphs::{self, LabelCode, NO_LABEL_GLYPH};
 use crate::player_model::{
-    ARMOUR_OVERLAY_GROW, ARMOUR_SLOTS, ArmPose, CAPE_BOX, CAPE_SEGMENTS, CapeShape, FACE_POINTS,
-    INVENTORY_DEPTH, InventoryLook, MODEL_LIFT, MODEL_SCALE, PARTS, PIXEL, PartKind, PlayerPose,
-    Skeleton, SkinBox, armour_boxes, armour_layer, box_faces, box_points, box_uvs, cape_rows,
-    corpse_root_matrix, display_matrix, entity_lights, entity_shade, hand_matrix, inventory_light,
-    inventory_matrix, lit, old_block_matrix, old_held_matrix, render_feet, root_matrix, skin_boxes,
-    sleep_root_matrix,
+    ARMOUR_OVERLAY_GROW, ARMOUR_SLOTS, ArmPose, BLOCK_TURN, CAPE_BOX, CAPE_SEGMENTS, CapeShape,
+    FACE_POINTS, INVENTORY_DEPTH, InventoryLook, MODEL_LIFT, MODEL_SCALE, PARTS, PIXEL, PartKind,
+    PlayerPose, Skeleton, SkinBox, armour_boxes, armour_layer, box_faces, box_points, box_uvs,
+    cape_rows, corpse_root_matrix, display_matrix, entity_lights, entity_shade, hand_matrix,
+    inventory_light, inventory_matrix, lit, old_block_matrix, old_held_matrix, render_feet,
+    root_matrix, skin_boxes, sleep_root_matrix,
 };
 use crate::quad_indices::{ENTITY_QUAD_WINDING, QuadIndices};
 use crate::queue_gate::GatedQueue;
@@ -108,6 +108,8 @@ const _: () = assert!(
     LABEL_GLYPHS_ORIGIN.0 + label_glyphs::COLUMNS * mako_assets::GLYPH_CELL <= SHEET_WIDTH
         && label_glyphs::ROWS * mako_assets::GLYPH_CELL <= BORDER_TEXTURE_SIZE
 );
+/// O `extra.x` das letras de uma fonte do Windows, que o shader suaviza.
+const SMOOTH_TEXT: f32 = 1.25;
 pub const SKIN_SIZE: u32 = 64;
 pub(crate) const SKULL_SKIN_ROWS: u32 = 16;
 const STEVE_ORIGIN: (u32, u32) = (0, 0);
@@ -1578,7 +1580,7 @@ impl EntityMesh {
             render_feet(player.position, sneaking)
         };
         let root = corpse_root_matrix(feet, player.body_yaw, sneaking, player.death);
-        let skeleton = player.pose.skeleton(player.model);
+        let skeleton = self.skeleton_of(player);
         let boxes = skin_boxes(player.model);
         let mut state = u64::from(seed as u32) ^ STUCK_ARROW_SEED;
         let mut next = move || {
@@ -1710,6 +1712,15 @@ impl EntityMesh {
         self.posed_player(player, anchor, look, scale, held, crown);
     }
 
+    /// O esqueleto da pose. Na defesa do 1.7 o braço não vira para dentro: só a espada atravessa o corpo.
+    fn skeleton_of(&self, player: &PlayerInstance) -> Skeleton {
+        let mut skeleton = player.pose.skeleton(player.model);
+        if self.old_block && player.pose.arm == crate::ArmPose::Blocking {
+            skeleton.joint_mut(PartKind::RightArm).angles.y -= BLOCK_TURN;
+        }
+        skeleton
+    }
+
     fn posed_player(
         &mut self,
         player: &PlayerInstance,
@@ -1748,7 +1759,7 @@ impl EntityMesh {
         held: Option<&HeldItem<'_>>,
         crown: Option<&HeadItem<'_>>,
     ) {
-        let mut skeleton = player.pose.skeleton(player.model);
+        let mut skeleton = self.skeleton_of(player);
         let outfit = self.outfit.take().filter(|_| !self.ghost);
         let show = outfit.as_ref().and_then(|outfit| outfit.emote.as_ref());
         // O emote gira o corpo inteiro; o que fica preso no chão usa o lugar de antes.
@@ -2858,6 +2869,26 @@ impl EntityMesh {
                 );
                 continue;
             }
+            if let Some((px, py)) = label_glyphs::smooth_place(code) {
+                let origin = (LABEL_GLYPHS_ORIGIN.0 + px, LABEL_GLYPHS_ORIGIN.1 + py);
+                let (near, far) = (0.5, label_glyphs::SMOOTH_CELL as f32 - 0.5);
+                let (pad_x, pad_y) = label_glyphs::SMOOTH_PAD;
+                let across = |texel: f32| x + (texel - pad_x) / label_glyphs::SMOOTH_DENSITY;
+                let down = |texel: f32| (texel - pad_y) / label_glyphs::SMOOTH_DENSITY;
+                self.quad(
+                    layer,
+                    rect(across(near), down(near), across(far), down(far)),
+                    [
+                        sheet_uv(origin, near, near),
+                        sheet_uv(origin, far, near),
+                        sheet_uv(origin, far, far),
+                        sheet_uv(origin, near, far),
+                    ],
+                    [tint[0], tint[1], tint[2], tint[3] * alpha],
+                    [SMOOTH_TEXT, 0.0],
+                );
+                continue;
+            }
             let u = (code % 16) as f32 * GLYPH_CELL;
             let v = (code / 16) as f32 * GLYPH_CELL;
             let uv = [
@@ -3734,6 +3765,11 @@ impl EntityRenderer {
             let cell = Region::image(mako_assets::GLYPH_CELL, mako_assets::GLYPH_CELL);
             self.write_region(queue, pixels, (left + x, top + y), cell);
         });
+        label_glyphs::send_smooth(&mut sent, |(x, y), pixels| {
+            let (left, top) = LABEL_GLYPHS_ORIGIN;
+            let cell = Region::image(label_glyphs::SMOOTH_CELL, label_glyphs::SMOOTH_CELL);
+            self.write_region(queue, pixels, (left + x, top + y), cell);
+        });
         self.label_glyphs = sent;
     }
 
@@ -4462,6 +4498,26 @@ mod tests {
         let feet = Vec3::new(0.5, 64.0, 0.5);
         assert!(at_rest.x < feet.x, "{at_rest}");
         assert!(at_rest.y > feet.y && at_rest.y < feet.y + 1.6, "{at_rest}");
+    }
+
+    #[test]
+    fn zetten_the_old_block_keeps_the_arm_straight() {
+        let mut player = player(SkinModel::Classic, true);
+        player.pose = PlayerPose {
+            arm: crate::ArmPose::Blocking,
+            ..PlayerPose::default()
+        };
+        let mut mesh = EntityMesh::default();
+        let turn = |mesh: &EntityMesh, player: &PlayerInstance| {
+            mesh.skeleton_of(player).joint(PartKind::RightArm).angles
+        };
+        let new = turn(&mesh, &player);
+        mesh.set_old_block(true);
+        let old = turn(&mesh, &player);
+        assert!((new.y - BLOCK_TURN).abs() < 1e-6 && old.y.abs() < 1e-6);
+        assert_eq!(new.x, old.x);
+        player.pose.arm = crate::ArmPose::Holding;
+        assert_eq!(turn(&mesh, &player).y, 0.0);
     }
 
     #[test]

@@ -17,7 +17,8 @@ use crate::daylight::{
 };
 use crate::deferred::Deferred;
 use crate::entities::{
-    EntityMesh, EntityRenderer, HD_CAPE_FRONT, SKIN_SIZE, SKULL_SKIN_ROWS, skull_gui_origin,
+    EntityMesh, EntityRenderer, HD_CAPE_FRONT, SKIN_SIZE, SKIN_SLOTS, SKULL_SKIN_ROWS,
+    skull_gui_origin,
 };
 use crate::first_person::{
     Bobbing, HAND_FOV_DEGREES, camera_bob, hand_bob_correction, hand_projection_fov,
@@ -1500,6 +1501,12 @@ impl Renderer {
             .set_theme_image(&self.device, &self.queue, size, rgba)
     }
 
+    /// Troca só um pedaço da imagem que `set_theme_image` pôs.
+    pub fn patch_theme_image(&self, at: (u32, u32), size: (u32, u32), rgba: &[u8]) -> bool {
+        self.ui_renderer
+            .patch_theme_image(&self.queue, at, size, rgba)
+    }
+
     /// The glyph sheet world labels (name tags) are drawn from.
     pub fn set_label_font(&self, sheet: &Image) -> bool {
         self.entity_renderer.set_label_font(&self.queue, sheet)
@@ -1552,8 +1559,9 @@ impl Renderer {
         self.world.set_torch_flicker(flicker);
     }
 
-    pub fn set_fullbright(&mut self, strength: f32) {
-        self.world.set_fullbright(strength);
+    /// `level` de 2 a 15 (0 desliga); `flat` tira a sombra dos cantos.
+    pub fn set_fullbright(&mut self, level: f32, flat: bool) {
+        self.world.set_fullbright(level, flat);
     }
 
     pub fn set_sky_state(&mut self, state: SkyState) {
@@ -1857,16 +1865,22 @@ impl Renderer {
         if !self.entity_renderer.set_slot(&self.queue, slot, image) {
             return false;
         }
-        if image.height == SKIN_SIZE {
-            let (x, y) = skull_gui_origin(slot);
-            let bytes = (SKIN_SIZE * SKULL_SKIN_ROWS * 4) as usize;
-            self.ui_renderer.write_gui_region(
-                &self.queue,
-                [x, y, SKIN_SIZE, SKULL_SKIN_ROWS],
-                &image.rgba[..bytes],
-            );
-        }
+        self.set_skull_texture(slot, image);
         true
+    }
+
+    /// A cabeça desta skin para os itens da interface. Trocar o atlas da interface apaga todas.
+    pub fn set_skull_texture(&self, slot: u16, image: &Image) {
+        let bytes = (SKIN_SIZE * SKULL_SKIN_ROWS * 4) as usize;
+        if slot < SKIN_SLOTS
+            && image.width == SKIN_SIZE
+            && image.height == SKIN_SIZE
+            && let Some(rows) = image.rgba.get(..bytes)
+        {
+            let (x, y) = skull_gui_origin(slot);
+            let at = [x, y, SKIN_SIZE, SKULL_SKIN_ROWS];
+            self.ui_renderer.write_gui_region(&self.queue, at, rows);
+        }
     }
 
     pub fn set_server_icon(&self, slot: u16, image: &Image) -> bool {

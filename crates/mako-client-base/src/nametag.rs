@@ -7,6 +7,7 @@ const MAX_SCALE: f32 = 2.0;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Nametag {
     pub style: LabelStyle,
+    pub face: Option<crate::font::Face>,
 }
 
 impl Nametag {
@@ -24,6 +25,7 @@ impl Nametag {
             _ => plain.back,
         };
         Self {
+            face: crate::ui_style::face_of(config, NAMETAG),
             style: LabelStyle {
                 background: match config.value(NAMETAG, "background") {
                     Some(SettingValue::Bool(shown)) => shown,

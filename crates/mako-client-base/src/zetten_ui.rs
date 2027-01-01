@@ -76,6 +76,8 @@ icons! {
     FLAT_ITEMS => "flat_items",
     FPS => "fps",
     FOLDER => "folder",
+    FRIENDS => "friends",
+    IMAGE => "image",
     FULLBRIGHT => "fullbright",
     HEART => "heart",
     HEART_FILL => "heart_fill",
@@ -564,6 +566,22 @@ pub fn glass(
     if !bare {
         text(ui, x.round(), (middle - 4.0).round(), label, ink);
     }
+}
+
+/// O número no canto de um botão: pedidos e mensagens esperando.
+pub fn badge(ui: &mut Ui, r: Rect, count: u32, accent: u32) {
+    if count == 0 {
+        return;
+    }
+    let text = if count > 99 {
+        "99+".to_owned()
+    } else {
+        count.to_string()
+    };
+    let w = (width(ui, &text) + 6.0).max(11.0);
+    let pill = area(r.x + r.w - w + 4.0, r.y - 4.0, w, 11.0);
+    rounded(ui, pill, 5.5, accent);
+    text_centered(ui, pill.x + w / 2.0, pill.y + 2.0, &text, on_accent(accent));
 }
 
 pub const TOGGLE_W: f32 = 20.0;

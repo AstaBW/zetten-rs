@@ -103,6 +103,7 @@ pub enum MenuAction {
     Servers,
     Screenshots,
     ReloadTextures,
+    Friends,
 }
 
 const PROFILE_TOP: f32 = 6.0;
@@ -271,7 +272,9 @@ pub struct Hud {
     pub server_ui: ServerUi,
     screen_in: std::cell::Cell<crate::zetten_ui::Entrance>,
     /// A largura do botão de recarregar do menu do ESC, medida no último desenho.
-    reload_width: std::cell::Cell<f32>,
+    pause_widths: std::cell::Cell<(f32, f32)>,
+    /// Pedidos e mensagens de amigos esperando, e a cor de destaque.
+    pub friends_waiting: (u32, u32),
     font: BitmapFont,
     chat: ChatView,
     lang: Arc<Translations>,
@@ -365,7 +368,8 @@ impl Hud {
             achievements: Map::default(),
             server_ui: ServerUi::default(),
             screen_in: std::cell::Cell::default(),
-            reload_width: std::cell::Cell::new(crate::zetten_pause::RELOAD_WIDTH),
+            pause_widths: std::cell::Cell::new(crate::zetten_pause::WIDTHS),
+            friends_waiting: (0, 0xffff_ffff),
             font,
             chat: ChatView::default(),
             lang: Arc::new(Translations::default()),
@@ -594,7 +598,7 @@ impl Hud {
                 .find(|(rect, _)| rect.contains(self.cursor))
                 .map(|(_, action)| action),
             Screen::Paused if crate::zetten_ui::ON => {
-                crate::zetten_pause::click(size, self.local, self.reload_width.get(), self.cursor)
+                crate::zetten_pause::click(size, self.local, self.pause_widths.get(), self.cursor)
             }
             Screen::Paused
                 if self
@@ -875,8 +879,9 @@ impl Hud {
             self.screen_in.set(entrance);
             // O HUD desenhado até aqui fica embaixo do desfoque, como no Java.
             ui.split_for_blur();
-            let width = crate::zetten_pause::draw(ui, self.local, self.cursor, t);
-            self.reload_width.set(width);
+            let waiting = self.friends_waiting;
+            let widths = crate::zetten_pause::draw(ui, self.local, self.cursor, t, waiting);
+            self.pause_widths.set(widths);
         } else if self.screen == Screen::Paused && !self.covered {
             self.pause_menu(ui, size);
         }

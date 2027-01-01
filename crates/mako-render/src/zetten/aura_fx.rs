@@ -1,4 +1,4 @@
-//! As auras do pé: Vento, Pena e Coração.
+//! As auras do pé: Vento, Pena, Coração, Sakura e Sombra.
 //!
 //! Arquivo gerado a partir do Java por `tools/zetten/java2rs.mjs`: mude lá e rode de novo.
 
@@ -18,6 +18,8 @@
 pub const WIND: i32 = 0;
 pub const FEATHER: i32 = 1;
 pub const HEART: i32 = 2;
+pub const SAKURA: i32 = 3;
+pub const SHADOW: i32 = 4;
 pub const SOLID: i32 = 0;
 pub const SOFT: i32 = 1;
 pub const PASSES: i32 = 2;
@@ -316,10 +318,20 @@ impl AuraFx {
                 * (if (self.kind == HEART) {
                     -8.0
                 } else {
-                    (if (self.kind == FEATHER) { 13.0 } else { 16.0 })
+                    (if (self.kind == SHADOW) {
+                        -14.0
+                    } else {
+                        (if (self.kind == FEATHER) {
+                            13.0
+                        } else {
+                            (if (self.kind == SAKURA) { 11.0 } else { 16.0 })
+                        })
+                    })
                 }));
-            self.p[(o) as usize] += ((Self::cos(f) * dt) * 7.0);
-            self.p[(o + 2) as usize] += ((Self::sin((f * 0.8)) * dt) * 7.0);
+            if ((self.kind != SAKURA) || (self.p[(o + 1) as usize] < (self.py + 23.0))) {
+                self.p[(o) as usize] += ((Self::cos(f) * dt) * 7.0);
+                self.p[(o + 2) as usize] += ((Self::sin((f * 0.8)) * dt) * 7.0);
+            }
             self.p[(o) as usize] += (self.p[(o + 3) as usize] * dt);
             self.p[(o + 1) as usize] += (self.p[(o + 4) as usize] * dt);
             self.p[(o + 2) as usize] += (self.p[(o + 5) as usize] * dt);
@@ -332,7 +344,16 @@ impl AuraFx {
             return;
         }
         let mut run: f64 = self.speed;
-        self.emit += ((dt * run) * (if (self.kind == WIND) { 13.0 } else { 9.0 }));
+        self.emit += (dt
+            * (if (self.kind == SAKURA) {
+                (7.0 + (run * 9.0))
+            } else {
+                (if (self.kind == SHADOW) {
+                    (5.0 + (run * 9.0))
+                } else {
+                    (run * (if (self.kind == WIND) { 13.0 } else { 9.0 }))
+                })
+            }));
         {
             let mut n: i32 = 0;
             'l0: while ((n < 4) && (self.emit >= 1.0)) {
@@ -357,25 +378,59 @@ impl AuraFx {
                                 a1_7,
                             )
                         };
+                    } else if (self.kind == SAKURA) {
+                        {
+                            let a2_1 = (11.0 + (self.rnd() * 5.0));
+                            let a2_4 = (-2.0 - (self.rnd() * 4.0));
+                            let a2_6 = (2.7 + (self.rnd() * 1.2));
+                            let a2_7 = (1.25 + (self.rnd() * 0.65));
+                            self.spawn(
+                                (Self::cos(a) * (d + 2.0)),
+                                a2_1,
+                                (Self::sin(a) * (d + 2.0)),
+                                ((Self::cos(a) * 5.0) - (self.lx * 3.0)),
+                                a2_4,
+                                ((Self::sin(a) * 5.0) - (self.lz * 3.0)),
+                                a2_6,
+                                a2_7,
+                            )
+                        };
+                    } else if (self.kind == SHADOW) {
+                        {
+                            let a3_1 = (22.0 - (self.rnd() * 5.0));
+                            let a3_4 = (-3.0 - (self.rnd() * 5.0));
+                            let a3_6 = (0.7 + (self.rnd() * 0.6));
+                            let a3_7 = (0.45 + (self.rnd() * 0.6));
+                            self.spawn(
+                                (Self::cos(a) * (d + 1.0)),
+                                a3_1,
+                                (Self::sin(a) * (d + 1.0)),
+                                ((Self::cos(a) * 3.0) - (self.lx * 3.0)),
+                                a3_4,
+                                ((Self::sin(a) * 3.0) - (self.lz * 3.0)),
+                                a3_6,
+                                a3_7,
+                            )
+                        };
                     } else {
                         {
-                            let a2_1 = (21.0 - (self.rnd() * 9.0));
-                            let a2_4 = (-10.0 - (self.rnd() * 12.0));
-                            let a2_6 = (1.1 + (self.rnd() * 0.8));
-                            let a2_7 = (if (self.kind == WIND) {
+                            let a4_1 = (21.0 - (self.rnd() * 9.0));
+                            let a4_4 = (-10.0 - (self.rnd() * 12.0));
+                            let a4_6 = (1.1 + (self.rnd() * 0.8));
+                            let a4_7 = (if (self.kind == WIND) {
                                 (1.3 + (self.rnd() * 0.6))
                             } else {
                                 (2.4 + self.rnd())
                             });
                             self.spawn(
                                 (Self::cos(a) * d),
-                                a2_1,
+                                a4_1,
                                 (Self::sin(a) * d),
                                 ((Self::cos(a) * 9.0) - (self.lx * 3.0)),
-                                a2_4,
+                                a4_4,
                                 ((Self::sin(a) * 9.0) - (self.lz * 3.0)),
-                                a2_6,
-                                a2_7,
+                                a4_6,
+                                a4_7,
                             )
                         };
                     }
@@ -435,7 +490,15 @@ impl AuraFx {
                         a1_4,
                         (Self::sin(a) * v),
                         a1_6,
-                        (if (self.kind == WIND) { 1.7 } else { 3.0 }),
+                        (if (self.kind == WIND) {
+                            1.7
+                        } else {
+                            (if (self.kind == SAKURA) {
+                                1.8
+                            } else {
+                                (if (self.kind == SHADOW) { 1.1 } else { 3.0 })
+                            })
+                        }),
                     )
                 };
             }
@@ -774,6 +837,232 @@ impl AuraFx {
         }
     }
 
+    pub fn petal(&mut self, mut h: f64, mut size: f64, mut cup: f64, mut tone: f64, mut a: f64) {
+        for k in ((-1)..=1).step_by(2) {
+            let mut w: f64 = ((size * 0.4) * f64::from(k));
+            let mut l: f64 = (if (k < 0) { 1.0 } else { 0.95 });
+            for i in (0..4) {
+                self.rib(h, i, w, size, cup, a, tone, l, 0.0);
+                self.rib(h, i, w, size, cup, a, tone, l, 1.0);
+                self.rib(h, (i + 1), w, size, cup, a, tone, l, 1.0);
+                self.rib(h, (i + 1), w, size, cup, a, tone, l, 0.0);
+            }
+        }
+    }
+
+    pub fn rib(
+        &mut self,
+        mut h: f64,
+        mut i: i32,
+        mut w: f64,
+        mut size: f64,
+        mut cup: f64,
+        mut a: f64,
+        mut tone: f64,
+        mut l: f64,
+        mut side: f64,
+    ) {
+        let mut f: f64 = (f64::from(i) * 0.25);
+        let mut mid: f64 = (f * 0.86);
+        let mut out: f64 = (if (i == 4) { 1.0 } else { (f * 0.98) });
+        let mut fat: f64 = (if (i == 0) {
+            0.12
+        } else {
+            (if (i == 1) {
+                0.66
+            } else {
+                (if (i == 2) {
+                    1.0
+                } else {
+                    (if (i == 3) { 0.94 } else { 0.36 })
+                })
+            })
+        });
+        if (side > 0.5) {
+            self.fold(
+                h,
+                (size * out),
+                (w * fat),
+                ((size * cup) * (((f * f) * 0.6) + (fat * 0.3))),
+                a,
+                Self::max(0.0, (0.75 - (f * 1.1))),
+                tone,
+                l,
+            );
+        } else {
+            self.fold(
+                h,
+                (size * mid),
+                0.0,
+                ((((size * cup) * f) * f) * 0.5),
+                a,
+                (1.0 - (f * 0.75)),
+                tone,
+                l,
+            );
+        }
+    }
+
+    pub fn fold(
+        &mut self,
+        mut h: f64,
+        mut f: f64,
+        mut g: f64,
+        mut w: f64,
+        mut a: f64,
+        mut deep: f64,
+        mut tone: f64,
+        mut l: f64,
+    ) {
+        self.color(
+            l,
+            (l * ((0.86 - (0.5 * deep)) - (0.13 * tone))),
+            (l * ((0.92 - (0.3 * deep)) - (0.07 * tone))),
+        );
+        self.at(
+            ((Self::sin(h) * f) + (Self::cos(h) * g)),
+            ((Self::cos(h) * f) - (Self::sin(h) * g)),
+            w,
+            a,
+        );
+    }
+
+    pub fn blossom(
+        &mut self,
+        mut x: f64,
+        mut y: f64,
+        mut z: f64,
+        mut size: f64,
+        mut turn: f64,
+        mut open: f64,
+        mut tone: f64,
+        mut a: f64,
+    ) {
+        self.cx = x;
+        self.cy = y;
+        self.cz = z;
+        for i in (0..5) {
+            self.petal((turn + ((f64::from(i) * PI) * 0.4)), size, open, tone, a);
+        }
+        self.color(1.0, 0.86, 0.42);
+        for i in (0..4).step_by(2) {
+            let mut e: f64 = ((f64::from(i) * PI) * 0.5);
+            let mut r: f64 = (size * 0.13);
+            let mut w: f64 = (size * 0.1);
+            self.at(0.0, 0.0, w, a);
+            self.at((Self::cos(e) * r), (Self::sin(e) * r), (w * 0.7), a);
+            self.at(((-Self::sin(e)) * r), (Self::cos(e) * r), (w * 0.7), a);
+            self.at(((-Self::cos(e)) * r), ((-Self::sin(e)) * r), (w * 0.7), a);
+        }
+    }
+
+    pub fn flame(
+        &mut self,
+        mut h: f64,
+        mut r: f64,
+        mut low: f64,
+        mut tall: f64,
+        mut wide: f64,
+        mut sway: f64,
+        mut a: f64,
+    ) {
+        let mut ca: f64 = Self::cos(h);
+        let mut sa: f64 = Self::sin(h);
+        let mut t: f64 = self.t;
+        for k in (0..2) {
+            let mut big: f64 = (if (k == 0) { 1.7 } else { 1.0 });
+            let mut l: f64 = (if (k == 0) { 0.13 } else { 0.008 });
+            self.pass = (if (k == 0) { SOFT } else { SOLID });
+            self.color(l, l, (l * 1.15));
+            let mut ox: f64 = 0.0;
+            let mut oy: f64 = 0.0;
+            let mut oz: f64 = 0.0;
+            let mut ow: f64 = 0.0;
+            let mut oa: f64 = 0.0;
+            for i in (0..=8) {
+                let mut u: f64 = (f64::from(i) / 8.0);
+                let mut side: f64 = ((((Self::sin((((t * 6.0) + sway) - (u * 3.4))) * 1.3)
+                    + (Self::sin((((t * 10.0) + (sway * 2.0)) - (u * 6.0))) * 0.45))
+                    * u)
+                    * u);
+                let mut d: f64 = ((r + (0.5 * Self::sin((PI * u)))) - ((u * u) * 1.6));
+                let mut w: f64 = ((((wide
+                    * (0.62
+                        + ((0.5 * Self::sin((PI * Self::min(1.0, ((u * 1.5) + 0.12)))))
+                            * (1.0 + (0.16 * Self::sin((((t * 8.0) + sway) - (u * 8.0))))))))
+                    * Self::pow((1.0 - u), 0.8))
+                    * Self::min(1.0, (0.72 + (u * 2.4))))
+                    * big);
+                let mut b: f64 = (if (k == 0) {
+                    ((a * 0.5) * (1.0 - (u * 0.5)))
+                } else {
+                    1.0
+                });
+                let mut x: f64 = (((ca * d) - (sa * side)) + (((self.lx * u) * u) * 1.5));
+                let mut y: f64 = (low - ((tall * u) * (if (k == 0) { 1.08 } else { 1.0 })));
+                let mut z: f64 = (((sa * d) + (ca * side)) + (((self.lz * u) * u) * 1.5));
+                if (i > 0) {
+                    if (k == 0) {
+                        self.band(
+                            ox,
+                            oy,
+                            oz,
+                            ((-sa) * ow),
+                            0.0,
+                            (ca * ow),
+                            oa,
+                            x,
+                            y,
+                            z,
+                            ((-sa) * w),
+                            0.0,
+                            (ca * w),
+                            b,
+                        );
+                    } else {
+                        self.slab(
+                            ox,
+                            oy,
+                            oz,
+                            ((-sa) * ow),
+                            0.0,
+                            (ca * ow),
+                            1.0,
+                            x,
+                            y,
+                            z,
+                            ((-sa) * w),
+                            0.0,
+                            (ca * w),
+                            1.0,
+                        );
+                        self.slab(
+                            ox,
+                            oy,
+                            oz,
+                            ((ca * ow) * 0.6),
+                            0.0,
+                            ((sa * ow) * 0.6),
+                            1.0,
+                            x,
+                            y,
+                            z,
+                            ((ca * w) * 0.6),
+                            0.0,
+                            ((sa * w) * 0.6),
+                            1.0,
+                        );
+                    }
+                }
+                ox = x;
+                oy = y;
+                oz = z;
+                ow = w;
+                oa = b;
+            }
+        }
+    }
+
     pub fn bump(&mut self, mut u: f64, mut c: f64, mut w: f64) -> f64 {
         return Self::max(0.0, (1.0 - ((Self::abs((u - c)) * 24.0) / w)));
     }
@@ -870,8 +1159,12 @@ impl AuraFx {
             self.wind(far);
         } else if (self.kind == FEATHER) {
             self.plumes(far);
-        } else {
+        } else if (self.kind == HEART) {
             self.love(far);
+        } else if (self.kind == SAKURA) {
+            self.sakura(far);
+        } else {
+            self.shadow(far);
         }
         self.loose(far);
     }
@@ -924,6 +1217,23 @@ impl AuraFx {
                 ((Self::sin(((age * 3.3) + spin)) * 0.7) * rest),
                 (((PI * 0.5) * (1.0 - (rest * 0.4))) + (Self::cos(((age * 4.1) + spin)) * rest)),
             );
+            if (self.kind == SAKURA) {
+                self.cx = x;
+                self.cy = y;
+                self.cz = z;
+                self.petal(
+                    0.0,
+                    (size * Self::smooth((u * 9.0))),
+                    0.3,
+                    (f64::from((i % 3)) * 0.5),
+                    Self::min(1.0, ((1.0 - u) * 4.0)),
+                );
+                continue;
+            }
+            if (self.kind == SHADOW) {
+                self.cinder(x, y, z, (size * (1.0 - (u * 0.6))), a);
+                continue;
+            }
             if (self.kind == WIND) {
                 self.leaf(x, y, z, size, a);
             } else {
@@ -1354,6 +1664,347 @@ impl AuraFx {
                     open,
                     far,
                 );
+            }
+        }
+    }
+
+    pub fn sakura(&mut self, mut far: bool) {
+        let mut t: f64 = self.t;
+        let mut e: f64 = self.energy;
+        self.pass = SOFT;
+        for j in (0..2) {
+            let mut head: f64 =
+                (((t * (1.5 + (f64::from(j) * 0.35))) + self.whirl) + (f64::from(j) * 2.6));
+            let mut high: f64 = ((20.5 - (f64::from(j) * 4.2))
+                - (1.2 * Self::sin(((t * 0.9) + f64::from((j * 2))))));
+            let mut ox: f64 = 0.0;
+            let mut oy: f64 = 0.0;
+            let mut oz: f64 = 0.0;
+            let mut ow: f64 = 0.0;
+            let mut oa: f64 = 0.0;
+            for i in (0..=16) {
+                let mut u: f64 = (f64::from(i) / 16.0);
+                let mut h: f64 = (head - (u * 2.9));
+                let mut r: f64 = (((8.2 + (f64::from(j) * 0.8))
+                    + (1.2 * Self::sin(((t * 0.7) + (f64::from(j) * 2.1)))))
+                    + (e * 2.0));
+                let mut w: f64 = (0.95 * Self::sin((PI * Self::pow(u, 0.6))));
+                let mut a: f64 = (0.5 * Self::sin((PI * Self::pow(u, 0.6))));
+                let mut x: f64 = ((Self::cos(h) * r) + ((self.lx * u) * 1.4));
+                let mut y: f64 = (high + (u * 2.4));
+                let mut z: f64 = ((Self::sin(h) * r) + ((self.lz * u) * 1.4));
+                if (i > 0) {
+                    self.color(1.0, 0.55, 0.74);
+                    self.band(
+                        ox,
+                        oy,
+                        oz,
+                        0.0,
+                        (ow * 1.7),
+                        0.0,
+                        (oa * 0.7),
+                        x,
+                        y,
+                        z,
+                        0.0,
+                        (w * 1.7),
+                        0.0,
+                        (a * 0.7),
+                    );
+                    self.color(1.0, 0.9, 0.95);
+                    self.band(
+                        ox,
+                        oy,
+                        oz,
+                        0.0,
+                        (ow * 0.5),
+                        0.0,
+                        oa,
+                        x,
+                        y,
+                        z,
+                        0.0,
+                        (w * 0.5),
+                        0.0,
+                        a,
+                    );
+                }
+                ox = x;
+                oy = y;
+                oz = z;
+                ow = w;
+                oa = a;
+            }
+        }
+        if (self.speed > 0.15) {
+            self.color(1.0, 0.68, 0.82);
+            self.wake(3.6, 20.5, 0.8, 0.8);
+            self.wake(-3.6, 17.0, 0.7, 0.7);
+        }
+        if (self.gust < 0.55) {
+            let mut u: f64 = (self.gust / 0.55);
+            let mut size: f64 = (6.0 + (14.0 * (1.0 - ((1.0 - u) * (1.0 - u)))));
+            let mut a: f64 = ((1.0 - u) * 0.95);
+            let mut w: f64 = (1.3 * (1.0 - (u * 0.5)));
+            self.color(1.0, 0.55, 0.75);
+            let mut ox: f64 = 0.0;
+            let mut oz: f64 = 0.0;
+            for i in (0..=60) {
+                let mut h: f64 = ((f64::from(i) * PI) / 30.0);
+                let mut v: f64 = Self::abs(Self::sin((h * 2.5)));
+                let mut r: f64 =
+                    (size * ((0.5 + (0.5 * Self::pow(v, 0.55))) - (0.16 * Self::pow(v, 14.0))));
+                let mut x: f64 = (Self::cos(h) * r);
+                let mut z: f64 = (Self::sin(h) * r);
+                let mut ex: f64 = (x - ox);
+                let mut ez: f64 = (z - oz);
+                let mut len: f64 = (Self::sqrt(((ex * ex) + (ez * ez))) + 0.0001);
+                if (i > 0) {
+                    self.band(
+                        ox,
+                        21.6,
+                        oz,
+                        (((-ez) / len) * w),
+                        0.0,
+                        ((ex / len) * w),
+                        a,
+                        x,
+                        21.6,
+                        z,
+                        (((-ez) / len) * w),
+                        0.0,
+                        ((ex / len) * w),
+                        a,
+                    );
+                }
+                ox = x;
+                oz = z;
+            }
+        }
+        self.pass = SOLID;
+        for i in (0..5) {
+            if (far && ((i % 2) == 1)) {
+                continue;
+            }
+            let mut h: f64 = (((t * 0.6) + (self.whirl * 0.7)) + ((f64::from(i) * PI) * 0.4));
+            let mut r: f64 =
+                ((8.2 + (0.9 * Self::sin(((t * 0.8) + (f64::from(i) * 2.2))))) + (e * 1.5));
+            let mut y: f64 = ((20.4 - (Self::frac((f64::from(i) * 0.618)) * 5.5))
+                + (0.8 * Self::sin(((t * 1.5) + (f64::from(i) * 1.7)))));
+            self.aim(
+                (h + (PI * 0.5)),
+                (0.95 + (0.25 * Self::sin(((t * 1.1) + f64::from(i))))),
+                (0.5 * Self::sin(((t * 0.9) + f64::from((i * 2))))),
+            );
+            self.blossom(
+                ((Self::cos(h) * r) + (self.lx * 0.6)),
+                y,
+                ((Self::sin(h) * r) + (self.lz * 0.6)),
+                (1.75 + (Self::frac((f64::from(i) * 0.37)) * 0.6)),
+                ((t * 0.7) + f64::from(i)),
+                0.34,
+                (f64::from((i % 2)) * 0.6),
+                1.0,
+            );
+        }
+        for i in (0..12) {
+            if (far && ((i % 2) == 1)) {
+                continue;
+            }
+            let mut f: f64 = (f64::from(i) * 0.618);
+            let mut v: f64 = (((t * (1.0 + (f64::from((i % 3)) * 0.22))) + (self.whirl * 0.6))
+                + (f64::from(i) * 2.399));
+            let mut r: f64 = ((6.6 + (Self::frac((f * 3.7)) * 4.6))
+                + (Self::sin(((t * 1.1) + f64::from(i))) * 0.9));
+            let mut y: f64 = ((21.8 - (Self::frac((f * 5.3)) * 10.5))
+                - (Self::sin(((t * 1.4) + (f64::from(i) * 1.3))) * 1.3));
+            self.aim(
+                ((v + (PI * 0.5)) + (Self::sin(((t * 2.0) + f64::from(i))) * 0.7)),
+                (Self::sin(((t * 2.3) + f64::from((i * 2)))) * 0.8),
+                ((t * (1.3 + (f * 0.15))) + f64::from(i)),
+            );
+            self.cx = ((Self::cos(v) * r) + (self.lx * 0.7));
+            self.cy = y;
+            self.cz = ((Self::sin(v) * r) + (self.lz * 0.7));
+            self.petal(
+                0.0,
+                (1.35 + (Self::frac((f * 7.0)) * 0.7)),
+                0.32,
+                (f64::from((i % 3)) * 0.5),
+                1.0,
+            );
+        }
+        if (self.dead < 1.25) {
+            let mut u: f64 = (self.dead / 1.25);
+            for i in (0..7) {
+                let mut h: f64 = ((((f64::from(i) * PI) * 2.0) / 7.0) + (u * 0.8));
+                let mut out: f64 = (6.0 + (9.0 * (1.0 - ((1.0 - u) * (1.0 - u)))));
+                self.aim(h, 0.9, 0.0);
+                self.blossom(
+                    (Self::cos(h) * out),
+                    (19.0 - (6.0 * u)),
+                    (Self::sin(h) * out),
+                    (3.0 * Self::smooth((u * 6.0))),
+                    ((u * 4.0) + f64::from(i)),
+                    0.3,
+                    (f64::from((i % 2)) * 0.7),
+                    Self::min(1.0, ((1.0 - u) * 3.0)),
+                );
+            }
+        }
+    }
+
+    pub fn cinder(&mut self, mut x: f64, mut y: f64, mut z: f64, mut size: f64, mut a: f64) {
+        for k in ((-1)..=1).step_by(2) {
+            if (k < 0) {
+                self.color(0.2, 0.2, 0.23);
+            } else {
+                self.color(0.02, 0.02, 0.025);
+            }
+            let mut w: f64 = ((size * 0.5) * f64::from(k));
+            self.vert(
+                (x - (self.dx * size)),
+                (y - (self.dy * size)),
+                (z - (self.dz * size)),
+                a,
+            );
+            self.vert(
+                (x + (self.sx * w)),
+                (y + (self.sy * w)),
+                (z + (self.sz * w)),
+                a,
+            );
+            self.vert(
+                (x + (self.dx * size)),
+                (y + (self.dy * size)),
+                (z + (self.dz * size)),
+                a,
+            );
+            self.vert(
+                (x + ((self.nx * w) * 0.5)),
+                (y + ((self.ny * w) * 0.5)),
+                (z + ((self.nz * w) * 0.5)),
+                a,
+            );
+        }
+    }
+
+    pub fn shadow(&mut self, mut far: bool) {
+        let mut t: f64 = self.t;
+        let mut e: f64 = self.energy;
+        self.pass = SOFT;
+        for j in (0..3) {
+            let mut head: f64 =
+                (((t * (1.5 + (f64::from(j) * 0.3))) + self.whirl) + (f64::from(j) * 2.1));
+            let mut high: f64 = ((21.0 - (f64::from(j) * 3.3))
+                - (1.2 * Self::sin(((t * 1.1) + (f64::from(j) * 1.7)))));
+            let mut ox: f64 = 0.0;
+            let mut oy: f64 = 0.0;
+            let mut oz: f64 = 0.0;
+            let mut ow: f64 = 0.0;
+            let mut oa: f64 = 0.0;
+            for i in (0..=14) {
+                let mut u: f64 = (f64::from(i) / 14.0);
+                let mut h: f64 = (head - (u * 2.6));
+                let mut r: f64 = (((6.9 + (0.8 * Self::sin(((t * 0.8) + (f64::from(j) * 2.1)))))
+                    + (u * 1.4))
+                    + (e * 1.6));
+                let mut w: f64 =
+                    ((1.9 - (f64::from(j) * 0.3)) * Self::sin((PI * Self::pow(u, 0.6))));
+                let mut a: f64 = (0.72 * Self::sin((PI * Self::pow(u, 0.6))));
+                let mut x: f64 = ((Self::cos(h) * r) + ((self.lx * u) * 1.4));
+                let mut y: f64 = ((high - (u * 1.5)) + (Self::sin(((u * 7.0) + (t * 2.0))) * 0.5));
+                let mut z: f64 = ((Self::sin(h) * r) + ((self.lz * u) * 1.4));
+                if (i > 0) {
+                    self.color(0.02, 0.02, 0.03);
+                    self.band(ox, oy, oz, 0.0, ow, 0.0, oa, x, y, z, 0.0, w, 0.0, a);
+                }
+                ox = x;
+                oy = y;
+                oz = z;
+                ow = w;
+                oa = a;
+            }
+        }
+        if (self.speed > 0.15) {
+            self.color(0.02, 0.02, 0.03);
+            self.wake(3.8, 21.0, 1.5, 1.0);
+            self.wake(-3.8, 17.5, 1.3, 0.95);
+            self.wake(0.6, 14.0, 1.0, 0.8);
+        }
+        for i in (0..20) {
+            if (far && ((i % 2) == 1)) {
+                continue;
+            }
+            let mut life: f64 = (0.8 + (f64::from((i % 4)) * 0.14));
+            let mut c: f64 = ((t / life) + (f64::from(i) * 0.618));
+            let mut u: f64 = Self::frac(c);
+            let mut turn_of: f64 = Self::floor(c);
+            let mut h: f64 = (((((f64::from(i) * PI) * 2.0) / 20.0)
+                + (0.35 * Self::sin(((turn_of * 2.3) + f64::from(i)))))
+                + (t * 0.2));
+            let mut r: f64 = (6.9 + (1.5 * Self::sin(((f64::from(i) * 4.1) + (turn_of * 1.3)))));
+            let mut grow: f64 = Self::smooth((u * 2.6));
+            let mut fade: f64 = (1.0 - Self::smooth(((u - 0.45) * 1.9)));
+            let mut tall: f64 = ((((5.0
+                + (5.0 * Self::frac(((f64::from(i) * 0.37) + (turn_of * 0.29)))))
+                * (1.0 + (e * 0.6)))
+                * grow)
+                * (0.35 + (0.65 * fade)));
+            if (fade > 0.03) {
+                self.flame(
+                    h,
+                    r,
+                    (FLOOR - (6.0 * Self::max(0.0, (u - 0.45)))),
+                    tall,
+                    (((1.5 + (0.7 * Self::frac(((f64::from(i) * 0.77) + (turn_of * 0.41)))))
+                        * Self::min(1.0, (grow * 1.5)))
+                        * fade),
+                    ((f64::from(i) * 1.9) + turn_of),
+                    (Self::min(1.0, (u * 6.0)) * fade),
+                );
+            }
+        }
+        self.pass = SOFT;
+        if (self.gust < 0.5) {
+            let mut u: f64 = (self.gust / 0.5);
+            let mut r: f64 = (6.0 + (17.0 * (1.0 - ((1.0 - u) * (1.0 - u)))));
+            let mut a: f64 = (1.0 - u);
+            self.color(0.015, 0.015, 0.02);
+            for j in (0..3) {
+                let mut ox: f64 = 0.0;
+                let mut oz: f64 = 0.0;
+                let mut ow: f64 = 0.0;
+                for i in (0..=10) {
+                    let mut h: f64 = (((((f64::from(j) * PI) * 2.0) / 3.0) - (self.gust * 5.0))
+                        + (f64::from(i) * 0.15));
+                    let mut w: f64 =
+                        ((2.6 * Self::sin(((PI * f64::from(i)) / 10.0))) * (1.0 - (u * 0.5)));
+                    let mut x: f64 = (Self::cos(h) * r);
+                    let mut z: f64 = (Self::sin(h) * r);
+                    if (i > 0) {
+                        self.band(ox, 20.0, oz, 0.0, ow, 0.0, a, x, 20.0, z, 0.0, w, 0.0, a);
+                        self.band(
+                            ox,
+                            20.0,
+                            oz,
+                            (Self::cos(h) * ow),
+                            0.0,
+                            (Self::sin(h) * ow),
+                            a,
+                            x,
+                            20.0,
+                            z,
+                            (Self::cos(h) * w),
+                            0.0,
+                            (Self::sin(h) * w),
+                            a,
+                        );
+                    }
+                    ox = x;
+                    oz = z;
+                    ow = w;
+                }
             }
         }
     }

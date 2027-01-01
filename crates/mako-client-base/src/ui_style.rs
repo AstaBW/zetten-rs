@@ -2,6 +2,13 @@ use mako_mods::{
     ACTION_BAR, BOSS_BAR, CHAT, ModConfig, SCOREBOARD, SettingValue, TAB_LIST, TITLES,
 };
 
+use crate::font::Face;
+
+/// A fonte que o mod escolheu; `None` é a do jogo.
+pub fn face_of(config: &ModConfig, id: &str) -> Option<Face> {
+    Face::from_choice(config.choice(id, "font"))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BoardStyle {
     /// O desenho do mod Scoreboard do ZETTEN, no lugar do placar do jogo.
@@ -13,6 +20,7 @@ pub struct BoardStyle {
     pub left: bool,
     pub scale: f32,
     pub offset: f32,
+    pub face: Option<Face>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -21,6 +29,7 @@ pub struct BossStyle {
     pub name: bool,
     pub scale: f32,
     pub offset: f32,
+    pub face: Option<Face>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -30,6 +39,7 @@ pub struct TitleStyle {
     pub scale: f32,
     pub opacity: f32,
     pub offset: f32,
+    pub face: Option<Face>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -42,6 +52,7 @@ pub struct TabStyle {
     pub ping_numbers: bool,
     pub background: f32,
     pub scale: f32,
+    pub face: Option<Face>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -51,6 +62,7 @@ pub struct ChatStyle {
     pub smooth: bool,
     pub background: f32,
     pub keep: usize,
+    pub face: Option<Face>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -75,6 +87,7 @@ impl Default for ChatStyle {
             smooth: false,
             background: 1.0,
             keep: VANILLA_CHAT_KEEP,
+            face: None,
         }
     }
 }
@@ -91,12 +104,14 @@ impl Default for UiStyle {
                 left: false,
                 scale: 1.0,
                 offset: 0.0,
+                face: None,
             },
             boss: BossStyle {
                 hidden: false,
                 name: true,
                 scale: 1.0,
                 offset: 0.0,
+                face: None,
             },
             board_editable: false,
             boss_editable: false,
@@ -106,6 +121,7 @@ impl Default for UiStyle {
                 scale: 1.0,
                 opacity: 1.0,
                 offset: 0.0,
+                face: None,
             },
             tab: TabStyle {
                 slide: false,
@@ -115,6 +131,7 @@ impl Default for UiStyle {
                 ping_numbers: false,
                 background: 1.0,
                 scale: 1.0,
+                face: None,
             },
             chat: ChatStyle::default(),
             action_bar_moved: false,
@@ -142,6 +159,7 @@ impl UiStyle {
                 left: config.choice(SCOREBOARD, "side") == 1,
                 scale: percent(SCOREBOARD, "scale", 100.0),
                 offset: percent(SCOREBOARD, "offset", 0.0),
+                face: face_of(config, SCOREBOARD),
             };
         }
         if active(BOSS_BAR) {
@@ -151,6 +169,7 @@ impl UiStyle {
                 name: flag(BOSS_BAR, "name"),
                 scale: percent(BOSS_BAR, "scale", 100.0),
                 offset: number(BOSS_BAR, "offset", 0.0),
+                face: face_of(config, BOSS_BAR),
             };
         }
         if active(TITLES) {
@@ -160,6 +179,7 @@ impl UiStyle {
                 scale: percent(TITLES, "scale", 100.0),
                 opacity: percent(TITLES, "opacity", 100.0),
                 offset: percent(TITLES, "offset", 0.0),
+                face: face_of(config, TITLES),
             };
         }
         style.action_bar_moved = active(ACTION_BAR);
@@ -172,6 +192,7 @@ impl UiStyle {
                 ping_numbers: flag(TAB_LIST, "ping_numbers"),
                 background: percent(TAB_LIST, "background", 100.0),
                 scale: percent(TAB_LIST, "scale", 100.0),
+                face: face_of(config, TAB_LIST),
             };
         }
         if active(CHAT) {
@@ -181,6 +202,7 @@ impl UiStyle {
                 smooth: flag(CHAT, "smooth"),
                 background: percent(CHAT, "background", 100.0),
                 keep: number(CHAT, "history", VANILLA_CHAT_KEEP as f32) as usize,
+                face: face_of(config, CHAT),
             };
         }
         style

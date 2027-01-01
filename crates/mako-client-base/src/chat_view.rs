@@ -184,7 +184,8 @@ impl ChatView {
     pub fn set_settings(&mut self, font: &BitmapFont, settings: ChatSettings) {
         let rewrap = settings.width != self.settings.width
             || settings.scale != self.settings.scale
-            || settings.links != self.settings.links;
+            || settings.links != self.settings.links
+            || settings.style.face != self.settings.style.face;
         self.settings = settings;
         if rewrap {
             self.rebuild(font);
@@ -257,6 +258,7 @@ impl ChatView {
         } else {
             pieces.to_vec()
         };
+        let font = &*font.faced(self.settings.style.face);
         wrap_styled(
             font,
             &linked,
@@ -384,6 +386,7 @@ impl ChatView {
     }
 
     pub fn draw(&self, ui: &mut Ui, font: &BitmapFont, open: bool, now: Instant) {
+        let font = &*font.faced(self.settings.style.face);
         let (_, h) = ui.size();
         let scale = self.settings.scale;
         let limit = self.settings.line_count(open);
@@ -425,6 +428,7 @@ impl ChatView {
     }
 
     pub fn piece_at(&self, font: &BitmapFont, (x, y): (f32, f32), height: f32) -> Option<&Styled> {
+        let font = &*font.faced(self.settings.style.face);
         let scale = self.settings.scale;
         if scale <= 0.0 {
             return None;

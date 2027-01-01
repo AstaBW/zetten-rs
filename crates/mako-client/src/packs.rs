@@ -87,8 +87,14 @@ pub fn load_level(path: &Path) -> Result<ResourcePack> {
         .context("cannot open the world resource pack")
 }
 
+/// O caminho só com as barras do sistema. Com uma `/` no meio, o Explorador do Windows não entende e abre Documentos.
+fn native(path: &Path) -> PathBuf {
+    path.components().collect()
+}
+
 pub fn open_folder(path: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(path)?;
+    let path = native(path);
     let executable = if cfg!(windows) {
         "explorer.exe"
     } else if cfg!(target_os = "macos") {
@@ -111,6 +117,18 @@ pub fn open_folder(path: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn zetten_the_folder_path_has_only_the_system_separators() {
+        let path = native(
+            &Path::new("base")
+                .join(".zetten/instances/1.8.9")
+                .join("resourcepacks"),
+        );
+        let text = path.to_str().unwrap();
+        assert_eq!(text.contains('/'), !cfg!(windows), "{text}");
+        assert_eq!(path.components().count(), 5);
+    }
 
     #[test]
     fn level_urls_stay_inside_the_saves_folder() {

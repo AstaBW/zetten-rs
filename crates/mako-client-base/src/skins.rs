@@ -584,21 +584,26 @@ impl Skins {
                 };
                 inner.uploads.push((slot, skin));
                 if key.0 == Kind::Skin
-                    && let (Some(face), Some(origin)) =
-                        (heads::face(&image), heads::slot_origin(slot))
+                    && let Some(((x, y), face)) = face_cell(slot, &image)
                 {
-                    let face = mako_assets::Image {
-                        width: heads::HEAD_SIZE,
-                        height: heads::HEAD_SIZE,
-                        rgba: face.to_vec(),
-                    };
-                    renderer.set_gui_region(origin.0, origin.1, &face);
+                    renderer.set_gui_region(x, y, &face);
                 }
                 let frame = inner.frame;
                 inner.slots[usize::from(slot)] = Some((key.clone(), frame));
                 inner.states.insert(key, State::Ready(slot));
             } else {
                 inner.states.insert(key, State::Missing(Instant::now()));
+            }
+        }
+    }
+
+    /// Põe de volta os rostos e as cabeças na imagem da interface: trocar de textura escreve ela inteira de novo, e sem
+    /// isto as fotos do TAB e das contas ficavam invisíveis.
+    pub fn repaint_faces(&self, renderer: &Renderer) {
+        for (slot, image) in self.skin_images() {
+            renderer.set_skull_texture(slot, &image);
+            if let Some(((x, y), face)) = face_cell(slot, &image) {
+                renderer.set_gui_region(x, y, &face);
             }
         }
     }
@@ -642,6 +647,17 @@ impl Skins {
         inner.states.insert(key, State::Decoded(image));
         true
     }
+}
+
+/// O rosto desta skin e onde ele fica na imagem da interface.
+fn face_cell(slot: u16, skin: &Image) -> Option<((u32, u32), Image)> {
+    let face = heads::face(skin)?;
+    let image = Image {
+        width: heads::HEAD_SIZE,
+        height: heads::HEAD_SIZE,
+        rgba: face.to_vec(),
+    };
+    Some((heads::slot_origin(slot)?, image))
 }
 
 impl Inner {

@@ -54,6 +54,7 @@ pub mod shadows;
 pub mod skin_mesh;
 pub mod sky;
 mod stars;
+pub mod sysfont;
 pub mod tile_mesh;
 pub mod tiles;
 pub mod ui;

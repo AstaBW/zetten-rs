@@ -214,6 +214,8 @@ const BELOW_NAME_RANGE: f32 = 10.0;
 const CHUNK_BORDER_RADIUS: i32 = 4;
 const ICON_WAIT_FRAMES: u8 = 5;
 pub(crate) const ENCHANT_BOOK_SCALE: f32 = 60.0;
+/// O ping fica uma linha acima do nome, como no Java.
+pub(crate) const PING_LIFT: f32 = 10.0 * mako_render::entities::NAME_TAG_SCALE;
 const BELOW_NAME_LIFT: f32 = 9.0 * 1.15 * mako_render::entities::NAME_TAG_SCALE;
 const DEFAULT_CAPTURE_FRAMES: u32 = 300;
 
@@ -424,6 +426,8 @@ pub struct App {
     /// O tamanho em que cada ícone está pronto para o TAB.
     tab_icons: [Option<u32>; mako_client_cosmetics::zetten_dress::BADGES.len()],
     online: crate::zetten_online::Online,
+    friends: crate::zetten_friends::Friends,
+    friends_screen: Option<crate::zetten_friends_screen::FriendsScreen>,
     /// O emote que os outros jogadores já sabem.
     announced: Option<Instant>,
     /// De quem é a música de emote que está tocando.
@@ -755,9 +759,18 @@ fn fullscreen_kind(fullscreen: Option<&Fullscreen>) -> Option<bool> {
     fullscreen.map(|f| matches!(f, Fullscreen::Exclusive(_)))
 }
 
+/// A iluminação suave das opções, desligada enquanto o Fullbright tira a sombra dos cantos.
+fn terrain_smoothing(renderer: &Renderer, options: &GameOptions) -> u8 {
+    if renderer.world().flat_light() {
+        0
+    } else {
+        options.smooth_lighting as u8
+    }
+}
+
 pub fn apply_video_options(renderer: &mut Renderer, options: &GameOptions) {
     renderer.set_terrain_settings(TerrainSettings {
-        smooth_lighting: options.smooth_lighting as u8,
+        smooth_lighting: terrain_smoothing(renderer, options),
         fancy: options.fancy_graphics,
         mipmap_levels: options.mipmap_levels,
         alternate_blocks: options.alternate_blocks,
@@ -1040,6 +1053,7 @@ impl ClientAssets {
         bool,
     ) {
         renderer.set_gui_atlas(&self.gui);
+        skin_cache.repaint_faces(renderer);
         let pack_font = self.pack_font.as_ref();
         let pack_font = pack_font.filter(|font| renderer.set_pack_font(Some(&font.image)));
         if pack_font.is_none() {
@@ -1502,7 +1516,7 @@ fn tag_draw(
 fn tag_with<'d, 'a>(
     draws: &'d mut Vec<PlayerDraw<'a>>,
     at: usize,
-) -> &'d mut [Option<TagDraw<'a>>; 2] {
+) -> &'d mut [Option<TagDraw<'a>>; 3] {
     if draws.len() == at {
         draws.push(PlayerDraw::name_only());
     }
@@ -1726,6 +1740,8 @@ enum Scenery {
     Shown(Option<f32>),
     /// As fotos dos cosméticos estão no lugar dela.
     Locker,
+    /// As fotos das conversas.
+    Friends,
 }
 
 /// O que está em uso, no mesmo arquivo do launcher e do jogo em Java.
@@ -1791,6 +1807,7 @@ impl App {
                 crate::cosmetics_sync::CosmeticsSync::disabled()
             };
         let online = zetten_online(&options);
+        let friends = crate::zetten_friends::Friends::new(online.cloud());
         let accounts = if mako_mods::MAKO_EXTRAS || options.benchmark.is_some() || options.smoke {
             Accounts::default()
         } else {
@@ -1986,6 +2003,8 @@ impl App {
             zetten_store: zetten_store(),
             tab_icons: Default::default(),
             online,
+            friends,
+            friends_screen: None,
             announced: None,
             far_singer: None,
             far_hits: FxHashMap::default(),
@@ -2373,6 +2392,7 @@ impl App {
                 load_shadow_texture(&mut renderer);
                 self.panorama_loaded = load_panorama_textures(&mut renderer);
                 self.scenery = Scenery::Out;
+                self.friends.sheet_lost();
             }
         }
         crate::startup::mark("client assets uploaded");
@@ -2741,6 +2761,23 @@ impl App {
             || self.packs_screen.is_some()
             || self.replays_screen.is_some()
             || self.accounts.is_open()
+            || self.friends_screen.is_some()
+    }
+
+    fn open_friends(&mut self) {
+        if crate::zetten_ui::ON && self.friends_screen.is_none() {
+            let folder = screenshots_dir().ok();
+            let screen =
+                crate::zetten_friends_screen::FriendsScreen::new(&mut self.friends, folder);
+            self.friends_screen = Some(screen);
+            self.set_grab(false);
+        }
+    }
+
+    fn close_friends(&mut self) {
+        if let Some(mut screen) = self.friends_screen.take() {
+            screen.close(&mut self.friends);
+        }
     }
 
     fn connect_target(&self, mut target: Target) -> Target {
@@ -2776,6 +2813,8 @@ impl App {
                     target: self.server.clone().unwrap_or_default(),
                 };
                 let address = self.server.clone().unwrap_or_default();
+                // Trocar de perfil pode mexer no vídeo: o menu parte das opções de agora.
+                self.mod_menu.set_options(&self.game_options);
                 if let Some(name) = self
                     .mod_menu
                     .profile_server_joined(&address, &mut self.mods)
@@ -3239,6 +3278,7 @@ impl App {
         self.packs_screen = None;
         self.replays_screen = None;
         self.accounts.close();
+        self.close_friends();
         self.pack_browser = None;
         self.waypoint_menu = None;
         self.emotes.leave();
@@ -3436,6 +3476,7 @@ impl App {
                 }
             }
             MenuEvent::Replays => self.open_replays(),
+            MenuEvent::Friends => self.open_friends(),
             MenuEvent::Accounts if crate::zetten_ui::ON => self.accounts.open(),
             MenuEvent::Accounts => self.request_accounts(),
             MenuEvent::SwitchAccount(account) => {
@@ -5928,8 +5969,13 @@ impl App {
             self.replays_screen_event(event, scale, size);
             return input;
         }
+        // As contas abrem por cima dos amigos.
         if self.accounts.is_open() {
             self.accounts_screen_event(event, scale, size);
+            return input;
+        }
+        if self.friends_screen.is_some() {
+            self.friends_screen_event(event, scale);
             return input;
         }
         if self.packs_screen.is_some() {
@@ -6095,6 +6141,55 @@ impl App {
                 }
             }
             Ask::Close => self.replays_screen = None,
+        }
+    }
+
+    fn friends_screen_event(&mut self, event: &WindowEvent, scale: f32) {
+        use crate::zetten_friends_screen::Ask;
+        let Some(screen) = &mut self.friends_screen else {
+            return;
+        };
+        let friends = &mut self.friends;
+        let ask = match event {
+            WindowEvent::CursorMoved { position, .. } => {
+                screen.set_cursor((position.x as f32 / scale, position.y as f32 / scale));
+                Ask::Nothing
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                screen.wheel(wheel_notches(*delta));
+                Ask::Nothing
+            }
+            WindowEvent::MouseInput {
+                state,
+                button: MouseButton::Left,
+                ..
+            } => match state {
+                ElementState::Pressed => screen.press(friends),
+                ElementState::Released => {
+                    screen.release();
+                    Ask::Nothing
+                }
+            },
+            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
+                match event.physical_key {
+                    PhysicalKey::Code(KeyCode::Escape) if event.repeat => Ask::Nothing,
+                    PhysicalKey::Code(code) => {
+                        let held = (self.ctrl, self.shift);
+                        let text = event.text.as_deref();
+                        screen.key(friends, code, text, held, &mut self.clipboard)
+                    }
+                    PhysicalKey::Unidentified(_) => Ask::Nothing,
+                }
+            }
+            _ => Ask::Nothing,
+        };
+        if ask != Ask::Nothing {
+            self.sounds.ui_click();
+        }
+        match ask {
+            Ask::Nothing | Ask::Click => {}
+            Ask::Close => self.close_friends(),
+            Ask::Accounts => self.accounts.open(),
         }
     }
 
@@ -6459,6 +6554,7 @@ impl App {
             }
             MenuAction::Screenshots => self.open_screenshots(),
             MenuAction::ReloadTextures => self.apply_selected_packs(),
+            MenuAction::Friends => self.open_friends(),
             MenuAction::StatTab(tab) => self.hud.stats.select(tab),
             MenuAction::StatSort(column) => self.hud.stats.sort(column),
             MenuAction::OpenLink => {
@@ -6921,8 +7017,10 @@ impl App {
             .hide(overlay.hide_skulls, overlay.hide_spawner_mobs);
         if let Some(gfx) = &mut self.gfx {
             let mut terrain = gfx.renderer.world().terrain_settings();
-            if terrain.hide_plants != overlay.hide_foliage {
+            let smooth = terrain_smoothing(&gfx.renderer, &self.game_options);
+            if terrain.hide_plants != overlay.hide_foliage || terrain.smooth_lighting != smooth {
                 terrain.hide_plants = overlay.hide_foliage;
+                terrain.smooth_lighting = smooth;
                 gfx.renderer.set_terrain_settings(terrain);
             }
         }
@@ -7117,6 +7215,14 @@ impl App {
         if pressed && !repeat && !synthetic {
             self.music_key(code);
             self.recording_key(code);
+            let bind = self.game_options.friends_key;
+            if self.game_focused()
+                && code
+                    .is_some_and(|code| bind.pressed(code, |held| self.held_codes.contains(&held)))
+            {
+                self.open_friends();
+                return true;
+            }
         }
         if let Some(code) = code.filter(|_| pressed && !repeat && !synthetic)
             && self.chat_hotkey(code)
@@ -8517,7 +8623,7 @@ impl App {
         if let Some((style, vitals)) = health {
             let rise = health_tag::HealthTag { vitals, style }.draw_world(
                 mesh,
-                &self.font,
+                self.tag_font(),
                 line,
                 (right, up),
                 false,
@@ -8525,7 +8631,7 @@ impl App {
             line += up * (BELOW_NAME_LIFT + rise);
         }
         if let Some(name) = name {
-            let layout = custom_labels.resolve(id, name, &self.font, label_scratch);
+            let layout = custom_labels.resolve(id, name, self.tag_font(), label_scratch);
             mesh.label_decorated(
                 line,
                 right,
@@ -8571,7 +8677,7 @@ impl App {
             return;
         }
         let line = pos + Vec3::Y * (height + mako_render::player_model::NAME_TAG_LIFT);
-        let layout = custom_labels.resolve(id, name, &self.font, label_scratch);
+        let layout = custom_labels.resolve(id, name, self.tag_font(), label_scratch);
         mesh.label_decorated(
             line,
             view.right,
@@ -9248,7 +9354,7 @@ impl App {
                     lamp: lighting.at(&self.world, sample.position + Vec3::Y * PLAYER_LIGHT_HEIGHT),
                     bed: entity.bed.map(|bed| self.bed_head(bed)),
                     arrows: (arrows, id),
-                    tags: [None; 2],
+                    tags: [None; 3],
                 });
             }
             let at = draws.len();
@@ -9288,7 +9394,7 @@ impl App {
                     vitals,
                     style: health_style,
                 }
-                .draw_world(mesh, &self.font, line, (right, up), sneaking);
+                .draw_world(mesh, self.tag_font(), line, (right, up), sneaking);
                 line += up * (BELOW_NAME_LIFT + rise);
             }
             if let Some((below, layout)) = below {
@@ -9297,10 +9403,10 @@ impl App {
                         line,
                         right,
                         up,
-                        spans_width(&self.font, below),
+                        spans_width(self.tag_font(), below),
                         (
-                            colored_glyphs(&self.font, below),
-                            span_lines(&self.font, below),
+                            colored_glyphs(self.tag_font(), below),
+                            span_lines(self.tag_font(), below),
                         ),
                         false,
                     );
@@ -9325,10 +9431,15 @@ impl App {
             );
             if tag.name_layout.obfuscated {
                 let name = (&tag.name[..], &tag.name_layout);
-                draw_styled_tag(mesh, &self.font, line, (right, up), name, flags, style);
+                draw_styled_tag(mesh, self.tag_font(), line, (right, up), name, flags, style);
             } else {
                 tag_with(&mut draws, at)[1] =
                     Some(tag_draw(line, (right, up), &tag.name_layout, flags, style));
+            }
+            if let Some(ping) = tag.ping.as_ref().filter(|_| !hidden_model) {
+                line += up * PING_LIFT * style.scale;
+                let flags = (sneaking, false.into());
+                tag_with(&mut draws, at)[2] = Some(tag_draw(line, (right, up), ping, flags, style));
             }
             if let Some(color) = self.zetten.mush.arrows.get(&uuid) {
                 mesh.team_arrow(
@@ -9657,6 +9768,11 @@ impl App {
         self.mods.nametag.map(|tag| tag.style).unwrap_or_default()
     }
 
+    /// A fonte dos nomes em cima dos jogadores.
+    fn tag_font(&self) -> &BitmapFont {
+        self.hud.server_ui.tags.font(&self.font)
+    }
+
     fn push_own_name_tag(&self, mesh: &mut EntityMesh, axes: (Vec3, Vec3)) {
         if !self.shows_own_name_tag()
             || self.hud.hidden
@@ -9683,10 +9799,24 @@ impl App {
             .or_else(|| self.net.as_ref().and_then(NetSession::uuid));
         let sneaking = self.sim.player.sneaking;
         let feet = rel(self.own_feet(), mesh.origin());
+        let anchor = name_tag_anchor(feet, sneaking);
+        let style = self.name_tag_style();
+        if let Some(ping) = &tag.ping {
+            let line = anchor + axes.1 * PING_LIFT * style.scale;
+            draw_styled_tag(
+                mesh,
+                self.tag_font(),
+                line,
+                axes,
+                (&[], ping),
+                (sneaking, Default::default()),
+                style,
+            );
+        }
         draw_styled_tag(
             mesh,
-            &self.font,
-            name_tag_anchor(feet, sneaking),
+            self.tag_font(),
+            anchor,
             axes,
             (&tag.name, &tag.name_layout),
             (
@@ -11145,6 +11275,22 @@ impl App {
                 {
                     self.scenery = Scenery::Locker;
                 }
+            } else if self.friends.has_patches() {
+                // As fotos das conversas: a folha só existe quando há alguma.
+                let side = crate::zetten_friends::SHEET;
+                if self.scenery != Scenery::Friends {
+                    let empty = vec![0; (side * side * 4) as usize];
+                    if gfx.renderer.set_theme_image((side, side), &empty) {
+                        self.scenery = Scenery::Friends;
+                    }
+                }
+                for patch in self.friends.take_patches() {
+                    let pixels = &patch.pixels;
+                    gfx.renderer
+                        .patch_theme_image(patch.at, pixels.size, &pixels.rgba);
+                }
+            } else if self.scenery == Scenery::Friends && self.friends_screen.is_some() {
+                // Continua com a folha até a tela fechar.
             } else if free && !matches!(self.scenery, Scenery::Shown(_)) {
                 let shown = crate::wallpaper::preview_scenery().filter(|image| {
                     gfx.renderer
@@ -11157,7 +11303,9 @@ impl App {
             }
             self.mod_menu.set_scenery(match self.scenery {
                 Scenery::Shown(aspect) => aspect,
-                Scenery::Out | Scenery::Locker => self.wallpaper.view(now).map(|view| view.0),
+                Scenery::Out | Scenery::Locker | Scenery::Friends => {
+                    self.wallpaper.view(now).map(|view| view.0)
+                }
             });
             self.mod_menu
                 .set_locker_pictures(self.scenery == Scenery::Locker);
@@ -11293,6 +11441,10 @@ impl App {
                 let (w, h) = gfx.renderer.size();
                 w as f32 / self.hud_scale(w, h)
             });
+            let face = self.mods.nametag.and_then(|tag| tag.face);
+            let ping = self.mods.active(mako_mods::PING)
+                && self.mods.config.flag(mako_mods::PING, "nametag");
+            self.hud.server_ui.tags.set_extras(face, ping);
             self.hud.server_ui.sync(
                 &self.world,
                 &self.font,
@@ -11463,7 +11615,8 @@ impl App {
         gfx.renderer.set_outline_style(self.mods.visual.outline);
         gfx.renderer
             .set_hit_colour(self.mods.visual.hit_colour, self.mods.visual.hit_strength);
-        gfx.renderer.set_fullbright(self.mods.visual.fullbright);
+        gfx.renderer
+            .set_fullbright(self.mods.visual.fullbright, self.mods.visual.flat_light);
         gfx.renderer.set_motion_blur(
             self.mods
                 .visual
@@ -11849,6 +12002,15 @@ impl App {
             start = ui.vertex_count();
             let accent = crate::zetten_ui::accent(self.mods.config.accent);
             self.accounts.draw(ui, accent);
+        } else if let Some(screen) = &mut self.friends_screen {
+            let curve = crate::zetten_ui::Curve::Cubic;
+            let t = self
+                .packs_in
+                .shown(4, Instant::now(), crate::zetten_ui::NORMAL, curve);
+            PacksScreen::draw_back(ui, self.in_game, t);
+            start = ui.vertex_count();
+            let accent = crate::zetten_ui::accent(self.mods.config.accent);
+            screen.draw(ui, &mut self.friends, accent);
         } else if let Some(screen) = &mut self.packs_screen {
             let curve = crate::zetten_ui::Curve::Cubic;
             let t = self
@@ -11865,6 +12027,8 @@ impl App {
                 2
             } else if self.accounts.is_open() {
                 3
+            } else if self.friends_screen.is_some() {
+                4
             } else {
                 u64::from(self.pack_browser.is_some())
             };
@@ -11875,6 +12039,7 @@ impl App {
         if self.notice.as_ref().is_some_and(|notice| !notice.draw(ui)) {
             self.notice = None;
         }
+        self.friends.draw_toast(ui);
         if let Some((_, prompt)) = &self.pack_prompt {
             prompt.draw(ui, &self.font, &self.lang);
         } else if self.pack_download.is_some() {
@@ -12060,6 +12225,21 @@ impl App {
                 .iter()
                 .map(|player| (player.uuid, player.name.as_str())),
         );
+        self.friends.notices = self.game_options.friend_notices;
+        self.friends.tick(Instant::now(), self.online.player());
+        if let Some(screen) = &mut self.friends_screen {
+            screen.poll(&mut self.friends);
+            if let Some(text) = screen.notice.take() {
+                self.notice = Some(Notice::new(text));
+            }
+        }
+        let skins = &self.skins;
+        self.friends
+            .place_faces(|key, png| skins.embedded_skin(key, png));
+        let waiting = self.friends.waiting();
+        self.menu.set_friends_waiting(waiting);
+        let accent = crate::zetten_ui::accent(self.mods.config.accent);
+        self.hud.friends_waiting = (waiting, accent);
         self.mod_menu.set_account(self.online.account());
         let badge_owner = own_uuid.or_else(|| {
             let session = self.options.session.as_ref();
@@ -15049,6 +15229,46 @@ mod tests {
         assert!((hand - expected).length() < 1e-6);
         let raw = app.world.entities.get(5).unwrap().pos.to_blocks();
         assert!((f64::from(hand.x) - raw.0).abs() > 0.01);
+    }
+
+    #[test]
+    #[ignore = "desenha na placa de vídeo, sem janela"]
+    fn zetten_faces_survive_a_texture_change() {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: mako_render::backend_candidates()[0],
+            flags: mako_render::instance_flags(),
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        let atlas = mako_render::checker_atlas();
+        let mut renderer =
+            pollster::block_on(Renderer::offscreen(&instance, (128, 128), &atlas)).unwrap();
+        let url = "http://textures.minecraft.net/texture/abc123";
+        let skins = Skins::new(None);
+        let red = [255, 0, 0, 255].repeat(64 * 64);
+        let image = |width, height, rgba| Image {
+            width,
+            height,
+            rgba,
+        };
+        assert!(skins.seed_skin(url, image(64, 64, red)));
+        skins.pump(&renderer);
+        let slot = skins.texture(Kind::Skin, url);
+        assert!(slot.is_some());
+        let shown = |renderer: &mut Renderer| {
+            let ui = renderer.ui_mut();
+            ui.begin(128, 128, 1.0);
+            crate::heads::draw_sized(ui, 32.0, 32.0, 64.0, mako_world::SkinModel::Classic, slot);
+            let camera = Camera::new(glam::Vec3::ZERO, 0.0, 0.0);
+            let photo = renderer.capture(&camera).unwrap();
+            let at = (64 * 128 + 64) * 4;
+            photo.rgba[at] > 200 && photo.rgba[at + 1] < 60 && photo.rgba[at + 2] < 60
+        };
+        assert!(shown(&mut renderer), "o rosto aparece");
+        let size = (mako_assets::GUI_ATLAS_SIZE * mako_assets::GUI_ATLAS_HEIGHT * 4) as usize;
+        renderer.set_gui_atlas(&vec![0; size]);
+        assert!(!shown(&mut renderer), "trocar de textura apaga");
+        skins.repaint_faces(&renderer);
+        assert!(shown(&mut renderer), "e o rosto volta");
     }
 
     #[test]

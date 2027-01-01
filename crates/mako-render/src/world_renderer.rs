@@ -309,6 +309,7 @@ pub struct WorldRenderer {
     torch_flicker: f32,
     night_vision: f32,
     fullbright: f32,
+    flat_light: bool,
     end_light: bool,
     nether_faces: bool,
     atlas_texture: wgpu::Texture,
@@ -863,6 +864,7 @@ impl WorldRenderer {
             torch_flicker: 0.0,
             night_vision: 0.0,
             fullbright: 0.0,
+            flat_light: false,
             end_light: false,
             nether_faces: false,
             atlas_texture,
@@ -898,7 +900,7 @@ impl WorldRenderer {
     pub fn light_params(&self) -> [f32; 4] {
         [
             self.sun_brightness,
-            self.gamma,
+            self.shown_gamma(),
             self.ambient_light,
             self.torch_flicker,
         ]
@@ -911,7 +913,7 @@ impl WorldRenderer {
             } else {
                 f32::from(u8::from(self.end_light))
             },
-            self.brightening(),
+            self.night_vision,
             self.torch_flicker,
             self.sky_rg,
         ]
@@ -1107,30 +1109,41 @@ impl WorldRenderer {
     pub fn lighting(&self) -> crate::daylight::Lighting {
         crate::daylight::Lighting {
             sun: self.sun_brightness,
-            gamma: self.gamma,
+            gamma: self.shown_gamma(),
             ambient: self.ambient_light,
             flicker: self.torch_flicker,
             end: self.end_light,
-            night_vision: self.brightening(),
+            night_vision: self.night_vision,
             sky_rg: self.sky_rg,
             sky_b: self.sky_b,
         }
     }
 
-    fn brightening(&self) -> f32 {
-        self.night_vision.max(self.fullbright)
+    /// A gama que vale agora: a do jogo, ou o nível do Fullbright, que passa do limite dela.
+    fn shown_gamma(&self) -> f32 {
+        if self.fullbright > 0.0 {
+            self.fullbright
+        } else {
+            self.gamma
+        }
+    }
+
+    /// Sem sombra nos cantos, por mais suave que esteja a iluminação nas opções.
+    pub fn flat_light(&self) -> bool {
+        self.flat_light
     }
 
     pub fn set_night_vision(&mut self, strength: f32) {
         self.night_vision = strength.clamp(0.0, 1.0);
     }
 
-    pub fn set_fullbright(&mut self, strength: f32) {
-        self.fullbright = if strength.is_finite() {
-            strength.clamp(0.0, 1.0)
+    pub fn set_fullbright(&mut self, level: f32, flat: bool) {
+        self.fullbright = if level.is_finite() && level > 1.0 {
+            level.min(15.0)
         } else {
             0.0
         };
+        self.flat_light = flat && self.fullbright > 0.0;
     }
 
     pub fn set_torch_flicker(&mut self, flicker: f32) {
@@ -1505,7 +1518,7 @@ impl WorldRenderer {
             view_proj: relative.view_proj.to_cols_array_2d(),
             light: [
                 self.sun_brightness,
-                self.gamma,
+                self.shown_gamma(),
                 self.ambient_light,
                 self.torch_flicker,
             ],

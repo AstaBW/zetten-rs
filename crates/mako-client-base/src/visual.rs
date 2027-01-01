@@ -25,7 +25,10 @@ pub struct Visual {
     pub glint: GlintStyle,
     pub motion_blur: Option<f32>,
     pub old: OldAnimations,
+    /// O nível do Fullbright, de 2 a 15; 0 é desligado.
     pub fullbright: f32,
+    /// O Fullbright também tira a sombra dos cantos.
+    pub flat_light: bool,
     pub hit_particles: HitParticles,
     pub menu_blur: Option<MenuBlur>,
     pub fire_drop: f32,
@@ -209,6 +212,7 @@ impl Default for Visual {
             motion_blur: None,
             old: OldAnimations::default(),
             fullbright: 0.0,
+            flat_light: false,
             hit_particles: HitParticles::default(),
             menu_blur: None,
             fire_drop: 0.0,
@@ -244,10 +248,11 @@ impl Visual {
             };
         }
         if active(FOV_CHANGER) {
-            visual.no_sprint_fov = config.flag(FOV_CHANGER, "no_sprint");
-            visual.no_effects_fov = config.flag(FOV_CHANGER, "no_effects");
-            visual.custom_fov = config
-                .flag(FOV_CHANGER, "custom_fov")
+            // No ZETTEN o mod é só o ângulo e uma opção que segura os dois.
+            let fixed = config.flag(FOV_CHANGER, "fixed");
+            visual.no_sprint_fov = fixed || config.flag(FOV_CHANGER, "no_sprint");
+            visual.no_effects_fov = fixed || config.flag(FOV_CHANGER, "no_effects");
+            visual.custom_fov = (!mako_mods::MAKO_EXTRAS || config.flag(FOV_CHANGER, "custom_fov"))
                 .then(|| crate::fov::custom_degrees(number(config, FOV_CHANGER, "fov", 90.0)));
         }
         if active(HIT_COLOUR) {
@@ -316,7 +321,8 @@ impl Visual {
         });
         visual.custom_sky = active(CUSTOM_SKY).then(|| custom_sky(config));
         if active(FULLBRIGHT) {
-            visual.fullbright = number(config, FULLBRIGHT, "brightness", 100.0) / 100.0;
+            visual.fullbright = number(config, FULLBRIGHT, "level", 10.0).clamp(2.0, 15.0);
+            visual.flat_light = config.flag(FULLBRIGHT, "no_corner_shadows");
         }
         visual
     }
@@ -514,6 +520,21 @@ mod tests {
     }
 
     #[test]
+    fn zetten_the_fov_mod_goes_to_140_and_holds_still() {
+        if mako_mods::MAKO_EXTRAS {
+            return;
+        }
+        let on = |id: &str| id == FOV_CHANGER;
+        let wide = configured(FOV_CHANGER, &[("fov", SettingValue::Number(140.0))]);
+        let visual = Visual::from_config(&wide, on);
+        assert_eq!(visual.custom_fov, Some(140.0));
+        assert!(visual.suppresses_fov(SPRINT_UUID) && visual.suppresses_fov(SPEED_POTION_UUID));
+        let moving = configured(FOV_CHANGER, &[("fixed", SettingValue::Bool(false))]);
+        assert!(!Visual::from_config(&moving, on).suppresses_fov(SPRINT_UUID));
+        assert_eq!(Visual::from_config(&wide, |_| false).custom_fov, None);
+    }
+
+    #[test]
     fn fov_toggles_suppress_only_their_own_modifiers() {
         let sprint_only = configured(
             FOV_CHANGER,
@@ -556,14 +577,15 @@ mod tests {
     }
 
     #[test]
-    fn fullbright_is_off_until_enabled_and_follows_the_brightness() {
-        let config = configured(FULLBRIGHT, &[("brightness", SettingValue::Number(40.0))]);
+    fn fullbright_is_off_until_enabled_and_follows_the_level() {
+        let config = configured(FULLBRIGHT, &[("level", SettingValue::Number(4.0))]);
         assert_eq!(Visual::from_config(&config, |_| false).fullbright, 0.0);
         assert_eq!(
             Visual::from_config(&config, |id| id == FULLBRIGHT).fullbright,
-            0.4
+            4.0
         );
         let full = Visual::from_config(&ModConfig::default(), |id| id == FULLBRIGHT);
-        assert_eq!(full.fullbright, 1.0);
+        assert_eq!(full.fullbright, 10.0);
+        assert!(full.flat_light && !Visual::from_config(&config, |_| false).flat_light);
     }
 }

@@ -46,6 +46,8 @@ fn rows_of(section: usize) -> &'static [Row] {
             Row::Wallpaper,
             Row::Blur,
             Row::Flag(Flag::DynamicFov),
+            Row::Flag(Flag::FriendNotices),
+            Row::FriendsKey,
         ],
         Section::Hud => &[Row::Guides, Row::Snap, Row::ResetLayout],
         Section::Import => &[],
@@ -118,6 +120,7 @@ fn icon_of(id: &str) -> &'static [u8] {
         mako_mods::HURT_CAM => art::NO_HURT_CAM,
         mako_mods::CUSTOM_CROSSHAIR => art::CROSSHAIR,
         mako_mods::ZOOM => art::ZOOM,
+        mako_mods::FOV_CHANGER => art::PERSPECTIVE,
         mako_mods::FULLBRIGHT => art::FULLBRIGHT,
         mako_mods::TIME_CHANGER | mako_mods::TNT_COUNTDOWN => art::TIME_CHANGER,
         mako_mods::WEATHER_CHANGER => art::WEATHER_CHANGER,
@@ -185,6 +188,30 @@ impl ModMenu {
         if self.is_focused(hit) {
             z::outline(ui, r, radius, 1.0, self.accent());
         }
+    }
+
+    /// Uma etiqueta que escolhe entre telas ou ordens (`Button.Style.GHOST` com `activeWhen`).
+    fn zetten_choice(
+        &mut self,
+        ui: &mut Ui,
+        r: Rect,
+        hit: Hit,
+        active: bool,
+        (label, icon): (&str, &'static [u8]),
+    ) {
+        let hover = self.is_hovered(hit);
+        let place = (r.x as usize) << 12 | r.y as usize;
+        let t = self.fade(1, place, hover);
+        let look = z::Button {
+            label,
+            icon: Some(icon),
+            style: z::Style::Ghost,
+            active,
+            accent: self.accent(),
+        };
+        z::button(ui, r, &look, t);
+        self.focus_ring(ui, r, z::RADIUS, hit);
+        self.push(r, hit);
     }
 
     fn zetten_button(
@@ -983,24 +1010,8 @@ impl ModMenu {
                 self.number(ui, r, target, value, &setting_text(info, slot, mods));
             }
             SettingKind::Key { .. } => {
-                let hit = Hit::KeyChip(index, slot);
-                let waiting = self
-                    .capture
-                    .is_some_and(|(i, s, _)| i == index && s == slot);
-                let label = if waiting {
-                    "Pressione...".to_string()
-                } else {
-                    bind_label(mods.config.key(info.id, def.key))
-                };
-                let label = pt(&label);
-                let w = (z::width(ui, &label) + 14.0).max(54.0);
-                let b = area(r.x + r.w - w - 6.0, r.y + 4.0, w, 14.0);
-                z::rounded(ui, b, z::RADIUS_SM, 0xff22_2222);
-                if waiting {
-                    z::outline(ui, b, z::RADIUS_SM, 0.5, self.accent());
-                }
-                z::text_centered(ui, b.x + b.w / 2.0, b.y + 3.0, &label, z::TEXT);
-                self.push(b, hit);
+                let bind = mods.config.key(info.id, def.key);
+                self.zetten_key_chip(ui, r, (index, slot), bind);
             }
             SettingKind::Color { .. } => {
                 let value = mods.config.color(info.id, def.key);
@@ -1042,6 +1053,46 @@ impl ModMenu {
         self.zetten_scrollbar(ui, track, self.list_scroll, content);
     }
 
+    /// A tecla de um ajuste; clicada, espera a nova.
+    fn zetten_key_chip(
+        &mut self,
+        ui: &mut Ui,
+        r: Rect,
+        (index, slot): (usize, usize),
+        bind: mako_mods::KeyBind,
+    ) {
+        let waiting = self
+            .capture
+            .is_some_and(|(i, s, _)| i == index && s == slot);
+        let label = if waiting {
+            "Pressione...".to_string()
+        } else {
+            bind_label(bind)
+        };
+        // Os nomes como o Java mostra.
+        let sides = [("Left ", "Esq."), ("Right ", "Dir.")];
+        let named = label.split(" + ").map(|key| {
+            let side = sides
+                .iter()
+                .find_map(|(side, name)| Some((key.strip_prefix(side)?, name)));
+            match side {
+                Some((key @ ("Shift" | "Alt"), side)) => format!("{key} {side}"),
+                Some(("Ctrl" | "Control", side)) => format!("Ctrl {side}"),
+                _ => key.to_string(),
+            }
+        });
+        let named = named.collect::<Vec<_>>().join(" + ");
+        let label = pt(&named);
+        let w = (z::width(ui, &label) + 14.0).max(54.0);
+        let b = area(r.x + r.w - w - 6.0, r.y + 4.0, w, 14.0);
+        z::rounded(ui, b, z::RADIUS_SM, 0xff22_2222);
+        if waiting {
+            z::outline(ui, b, z::RADIUS_SM, 0.5, self.accent());
+        }
+        z::text_centered(ui, b.x + b.w / 2.0, b.y + 3.0, &label, z::TEXT);
+        self.push(b, Hit::KeyChip(index, slot));
+    }
+
     fn draw_zetten_row(&mut self, ui: &mut Ui, r: Rect, n: usize, row: Row, mods: &Mods) {
         let (label, hint) = row.text();
         let n = 1 << 16 | n;
@@ -1063,6 +1114,10 @@ impl ModMenu {
                 self.choice(ui, r, (hit, hit), name);
             }
             Row::Blur => self.switch_row(ui, r, n, Hit::EditorBlur, editor.blur),
+            Row::FriendsKey => {
+                let bind = self.game.friends_key;
+                self.zetten_key_chip(ui, r, (super::FRIENDS_KEY, 0), bind);
+            }
             Row::Guides => self.switch_row(ui, r, n, Hit::EditorGuides, editor.guides),
             Row::Snap => self.switch_row(ui, r, n, Hit::EditorSnap, editor.snap),
             Row::Flag(flag) => {
@@ -1179,6 +1234,16 @@ pub(super) struct ProfilesView {
     pub message: Option<(String, bool)>,
     /// O servidor em que o jogador está, e se este perfil já é o dele.
     pub server: Option<(String, bool)>,
+    /// A aba "Públicos", quando é ela que está aberta.
+    pub public: Option<PublicView>,
+}
+
+pub(super) struct PublicView {
+    /// `None` enquanto a lista não chega.
+    pub entries: Option<Vec<mako_auth::PublicProfile>>,
+    pub newest: bool,
+    pub busy: bool,
+    pub code: String,
 }
 
 impl ModMenu {
@@ -1188,7 +1253,23 @@ impl ModMenu {
         };
         let subtitle = "Cada perfil guarda os seus mods e as opções deles";
         Self::zetten_title(ui, c, "Perfis", subtitle);
-        let top = c.y + 44.0;
+        let half = (c.w - 4.0) / 2.0;
+        for (n, (public, label, icon)) in [
+            (false, "Meus perfis", art::PROFILES),
+            (true, "Públicos", art::MULTIPLAYER),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let r = area(c.x + n as f32 * (half + 4.0), c.y + 40.0, half, 16.0);
+            let hit = Hit::Profile(ProfileHit::Tab(public));
+            self.zetten_choice(ui, r, hit, view.public.is_some() == public, (label, icon));
+        }
+        let top = c.y + 62.0;
+        if let Some(public) = &view.public {
+            self.draw_public_profiles(ui, c, top, public, view.message.as_ref());
+            return;
+        }
         let field = area(c.x, top, c.w - 78.0, 20.0);
         let renaming = view.edit.as_ref().is_some_and(|(_, rename)| *rename);
         let text = view.edit.as_ref().map_or("", |(text, _)| text.as_str());
@@ -1263,6 +1344,81 @@ impl ModMenu {
             let hit = Hit::Profile(ProfileHit::Server);
             self.zetten_button(ui, b, hit, z::Style::Secondary, (&label, Some(icon)));
         }
+    }
+
+    /// A aba "Públicos": um código, a ordem e a lista de todo mundo.
+    fn draw_public_profiles(
+        &mut self,
+        ui: &mut Ui,
+        c: Rect,
+        top: f32,
+        view: &PublicView,
+        message: Option<&(String, bool)>,
+    ) {
+        self.want_public_profiles();
+        let field = area(c.x, top, c.w - 78.0, 20.0);
+        let look = (view.code.as_str(), "Código do perfil (ex.: ZX7K2P)", true);
+        let name = Hit::Profile(ProfileHit::Name);
+        self.text_box(ui, field, name, Some(art::SEARCH), look);
+        let button = area(c.x + c.w - 72.0, top, 72.0, 20.0);
+        let look = ("Usar", Some(art::ARROW_DOWN));
+        let hit = Hit::Profile(ProfileHit::UseCode);
+        self.zetten_button(ui, button, hit, z::Style::Primary, look);
+        let half = (c.w - 4.0) / 2.0;
+        for (n, (newest, label, icon)) in [
+            (false, "Mais usados", art::PVP),
+            (true, "Mais novos", art::TIME_CHANGER),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let r = area(c.x + n as f32 * (half + 4.0), top + 26.0, half, 16.0);
+            let hit = Hit::Profile(ProfileHit::Newest(newest));
+            self.zetten_choice(ui, r, hit, view.newest == newest, (label, icon));
+        }
+        let bottom = c.y + c.h - 10.0;
+        let list = area(c.x, top + 48.0, c.w, bottom - 14.0 - top - 48.0);
+        let entries = view.entries.as_deref().unwrap_or_default();
+        let step = LIST_ITEM_H + SETTING_GAP;
+        let content = (entries.len() as f32 * step - SETTING_GAP).max(0.0);
+        self.list_scroll.set_max(content - list.h);
+        let offset = self.list_scroll.offset();
+        self.set_clip(ui, Some(list));
+        for (i, entry) in entries.iter().enumerate() {
+            let y = list.y + i as f32 * step - offset;
+            if y + LIST_ITEM_H < list.y || y > list.y + list.h {
+                continue;
+            }
+            let r = area(list.x, y, list.w - 6.0, LIST_ITEM_H);
+            let hit = Hit::Profile(ProfileHit::PublicPick(i));
+            let over = self.is_hovered(hit);
+            let hover = self.fade(9, 64 + i, over);
+            let bg = z::lerp(z::SURFACE, z::SURFACE_HOVER, hover);
+            z::rounded(ui, r, z::RADIUS, bg);
+            let ink = if over { z::TEXT } else { z::TEXT_MUTED };
+            z::icon(ui, art::PROFILES, r.x + 8.0, r.y + 8.0, 10.0, ink);
+            let detail = format!("{} · {} usos · {}", entry.author, entry.uses, entry.code);
+            let detail = z::ellipsize(ui, &detail, r.w * 0.55);
+            let room = r.w - 40.0 - z::width(ui, &detail);
+            z::text_right(ui, r.x + r.w - 8.0, r.y + 9.0, &detail, z::TEXT_FAINT);
+            let title = z::ellipsize(ui, &entry.title, room);
+            z::text(ui, r.x + 24.0, r.y + 9.0, &title, z::TEXT);
+            self.push(r, hit);
+        }
+        self.set_clip(ui, None);
+        let track = area(list.x + list.w - 2.5, list.y, 2.5, list.h);
+        self.zetten_scrollbar(ui, track, self.list_scroll, content);
+        let (text, danger) = match message {
+            _ if view.busy => ("Conectando à nuvem...".to_owned(), false),
+            Some((text, danger)) => (pt(text).into_owned(), *danger),
+            None if view.entries.as_ref().is_some_and(Vec::is_empty) => {
+                ("Nenhum perfil público ainda.".to_owned(), false)
+            }
+            None => ("Clique num perfil para baixar e usar.".to_owned(), false),
+        };
+        let ink = if danger { z::DANGER } else { z::TEXT_MUTED };
+        let text = z::ellipsize(ui, &text, c.w);
+        z::text(ui, c.x, bottom - 8.0, &text, ink);
     }
 
     fn draw_profile_item(

@@ -39,6 +39,7 @@ mod commands;
 mod containers;
 mod crash;
 mod crash_log;
+mod direct_open;
 mod emotes;
 mod enchant_ui;
 mod environment;
@@ -120,6 +121,8 @@ mod world_screen;
 mod world_sounds;
 mod world_start;
 mod zetten_accounts;
+mod zetten_friends;
+mod zetten_friends_screen;
 mod zetten_latest;
 mod zetten_online;
 mod zetten_pack_favorites;
@@ -154,6 +157,9 @@ fn test_panic(stage: &str) {
 
 /// Run the graphical client with the command-line arguments of this process.
 pub fn run() -> Result<()> {
+    if direct_open::handled() {
+        return Ok(());
+    }
     let result = run_client();
     if let Err(error) = &result {
         telemetry::startup_failed(&format!("{error:#}"));

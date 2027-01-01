@@ -323,6 +323,7 @@ pub enum MenuEvent {
     Hud,
     /// A lista dos replays gravados.
     Replays,
+    Friends,
     Locker,
     Import,
     ImportLater,
@@ -391,6 +392,8 @@ pub struct Menu {
     accounts_available: bool,
     /// Conta original ainda sem a figura da skin: o cartão mostra a inicial do nome.
     face_letter: bool,
+    /// O número no botão de amigos.
+    friends_waiting: u32,
     accent: u32,
     button_style: ButtonStyle,
     /// The launcher's theme, when it shows (`launcher_look.rs`), with the text colours worked out for one size.
@@ -501,6 +504,7 @@ enum Action {
     Hud,
     Site,
     Replays,
+    Friends,
     Locker,
     Quit,
     Join,
@@ -644,6 +648,7 @@ impl Menu {
             notice: None,
             accounts_available: false,
             face_letter: false,
+            friends_waiting: 0,
             accent: 0xffff_ffff,
             button_style: ButtonStyle::default(),
             look: None,
@@ -1575,6 +1580,11 @@ impl Menu {
         self.username = name.to_string();
     }
 
+    /// Pedidos e mensagens de amigos esperando.
+    pub fn set_friends_waiting(&mut self, count: u32) {
+        self.friends_waiting = count;
+    }
+
     /// O rosto do cartão da tela inicial.
     pub fn set_own_face(&mut self, own: crate::zetten_accounts::Own, accent: u32) {
         self.set_face(own.slot, SkinModel::Classic);
@@ -1743,6 +1753,7 @@ impl Menu {
                 }
             }
             (Action::Replays, _) => return Some(MenuEvent::Replays),
+            (Action::Friends, _) => return Some(MenuEvent::Friends),
             (Action::Locker, _) => return Some(MenuEvent::Locker),
             (Action::ImportNow, _) => {
                 self.import_offer = None;

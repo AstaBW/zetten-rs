@@ -60,6 +60,24 @@ fn vs_main(v: VertexIn) -> VertexOut {
     return placed(v.pos, v.uv, v.color, v.extra);
 }
 
+// As letras das fontes do Windows, suavizadas; o resto da folha não é.
+fn smooth_texel(uv: vec2<f32>) -> vec4<f32> {
+    let at = uv * SHEET_SIZE - 0.5;
+    let low = vec2<i32>(floor(at));
+    let part = fract(at);
+    let upper = mix(
+        textureLoad(sheet, low, 0),
+        textureLoad(sheet, low + vec2<i32>(1, 0), 0),
+        part.x,
+    );
+    let lower = mix(
+        textureLoad(sheet, low + vec2<i32>(0, 1), 0),
+        textureLoad(sheet, low + vec2<i32>(1, 1), 0),
+        part.x,
+    );
+    return mix(upper, lower, part.y);
+}
+
 @fragment
 fn fs_main(v: VertexOut) -> @location(0) vec4<f32> {
     var texel = textureSample(sheet, sheet_sampler, v.uv);
@@ -68,6 +86,9 @@ fn fs_main(v: VertexOut) -> @location(0) vec4<f32> {
         if all(at >= vec2<f32>(0.0, 0.0)) && all(at < vec2<f32>(1.0, 1.0)) {
             texel = textureSampleLevel(pack_font, sheet_sampler, at, 0.0);
         }
+    }
+    if v.extra.x > 1.1 && v.extra.x < 1.4 {
+        texel = smooth_texel(v.uv);
     }
     let base = select(vec4<f32>(1.0, 1.0, 1.0, 1.0), texel, v.extra.x > 0.5);
     // Os emotes do ZETTEN são desenhados sem o corte de transparência: -1 é só cor, 0,75 é com imagem.

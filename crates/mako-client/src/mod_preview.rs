@@ -534,7 +534,8 @@ fn motion_blur(p: &mut Painter, mods: &Mods) {
 }
 
 fn fullbright(p: &mut Painter, mods: &Mods) {
-    let brightness = number(mods, mako_mods::FULLBRIGHT, "brightness", 100.0) / 100.0;
+    let level = number(mods, mako_mods::FULLBRIGHT, "level", 10.0);
+    let brightness = mako_render::daylight::fullbright_floor(level);
     let side = 16.0;
     let dark = 0.82;
     for (start, shade) in [(4.0, dark), (64.0, dark * (1.0 - brightness))] {
@@ -678,12 +679,21 @@ fn fov_changer(p: &mut Painter, mods: &Mods) {
     } else {
         wide
     };
-    for (cx, half, name) in [(28.0, wide, "Vanilla"), (84.0, held, "With mod")] {
+    let views = if mako_mods::MAKO_EXTRAS {
+        [(28.0, wide, "Vanilla"), (84.0, held, "With mod")]
+    } else {
+        // O leque abre como a visão escolhida; o do jogo é o "Normal", de 70 graus.
+        let chosen = number(mods, id, "fov", 120.0) / 2.0;
+        [(28.0, normal, "Normal"), (84.0, chosen, "Com o mod")]
+    };
+    for (cx, half, name) in views {
         p.rect(cx - 25.0, 0.0, 50.0, 42.0, rgb(PANEL));
         let apex = (cx, 38.0);
+        // Aberto demais, o leque encurta para caber no quadro.
+        let reach = (23.0 / half.to_radians().sin()).min(34.0);
         for i in 0..=8 {
             let angle = (-half + 2.0 * half * i as f32 / 8.0).to_radians();
-            let end = (apex.0 + angle.sin() * 34.0, apex.1 - angle.cos() * 34.0);
+            let end = (apex.0 + angle.sin() * reach, apex.1 - angle.cos() * reach);
             let edge = i == 0 || i == 8;
             p.line(apex, end, 1.0, rgba(WHITE, if edge { 0.9 } else { 0.25 }));
         }
