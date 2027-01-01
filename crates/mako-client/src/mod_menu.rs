@@ -22,13 +22,14 @@ use crate::hud_mods::{self, DollSpot, HudFrame};
 use crate::importer::{self, Importer, Status};
 use crate::keybinds::{RESERVED_CODE, bind_label, code_label};
 use crate::menu_theme::Palette;
-use crate::mod_preview::{self, FloatHat, HealthPreview, LockerPreview};
+use crate::mod_preview::{self, FloatHat, HealthPreview, HitPreview, LockerPreview};
 use crate::mods::Mods;
 use crate::peakstone_mods::{self, Area};
 use crate::smooth_scroll::{SmoothScroll, wheel_lines};
 use crate::widgets::{Field, Rect};
 
 mod account;
+mod cloud_profiles;
 mod cosmetics;
 mod icons;
 mod input;
@@ -1240,6 +1241,7 @@ pub struct ModMenu {
     help_now: bool,
     frame_rect: Rect,
     dolls: Vec<DollSpot>,
+    hit_preview: Option<HitPreview>,
     covered: Vec<Rect>,
     game_changed: bool,
     pending_save: bool,
@@ -2118,6 +2120,7 @@ impl ModMenu {
             help_now: false,
             frame_rect: Rect::new(0.0, 0.0, 0.0, 0.0),
             dolls: Vec::new(),
+            hit_preview: None,
             covered: Vec::new(),
             game_changed: false,
             pending_save: false,
@@ -2302,6 +2305,10 @@ impl ModMenu {
         self.locker_preview
     }
 
+    pub fn hit_preview(&self) -> Option<HitPreview> {
+        self.hit_preview.filter(|_| self.open)
+    }
+
     pub fn dolls(&self) -> &[DollSpot] {
         if self.open { &self.dolls } else { &[] }
     }
@@ -2442,6 +2449,7 @@ impl ModMenu {
 
     pub fn poll_import(&mut self, mods: &mut Mods) -> bool {
         self.poll_public_profiles(mods);
+        self.poll_cloud_profiles(mods);
         let Some(live) = self.importer.as_mut().and_then(Importer::poll) else {
             return false;
         };
@@ -4240,6 +4248,7 @@ impl ModMenu {
         self.float_hats.clear();
         self.preview_hat = None;
         self.dolls.clear();
+        self.hit_preview = None;
         self.covered.clear();
         if !self.open {
             return None;

@@ -93,6 +93,7 @@ enum Job {
     Session(String),
     Microsoft,
     Skin(String),
+    Server(String),
 }
 
 enum News {
@@ -198,6 +199,11 @@ impl Bridge {
                 Job::Microsoft => {
                     let done = self.ask("/accounts/microsoft", Some(&json!({})), QUICK);
                     News::Microsoft(done.map(|_| ()))
+                }
+                Job::Server(address) => {
+                    // Só enfeita o cartão do Discord: um launcher antigo não conhece e tudo bem.
+                    let _ = self.ask("/server", Some(&json!({ "address": address })), QUICK);
+                    continue;
                 }
                 Job::Skin(id) => {
                     let png = self.skin(&id);
@@ -334,6 +340,8 @@ pub struct Accounts {
     /// Quem está jogando: o nome e, com conta original, o UUID.
     me: (String, Option<String>),
     in_world: bool,
+    /// O servidor que o launcher já sabe.
+    server: String,
 
     open: bool,
     loading: bool,
@@ -377,6 +385,14 @@ impl Accounts {
     fn send(&self, job: Job) {
         if let Some((jobs, _)) = &self.link {
             let _ = jobs.send(job);
+        }
+    }
+
+    /// Conta ao launcher em que servidor o jogo está (vazio = nenhum), para o cartão do Discord.
+    pub fn playing(&mut self, server: &str) {
+        if self.server != server {
+            self.server = server.to_owned();
+            self.send(Job::Server(server.to_owned()));
         }
     }
 
@@ -894,6 +910,7 @@ impl Default for Accounts {
             pictures: 0,
             me: (String::new(), None),
             in_world: false,
+            server: String::new(),
             open: false,
             loading: false,
             busy: false,

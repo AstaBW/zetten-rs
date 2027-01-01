@@ -37,8 +37,8 @@ pub use redact::redact;
 pub use secret::{Secret, SecretBytes};
 pub use session::{GameSession, HandoffError, MAX_HANDOFF_BYTES};
 pub use zetten_cloud::{
-    CloudError, MAX_ASKED, Player, PublicProfile, SharedProfile, ZETTEN_CLOUD, ZettenCloud,
-    valid_account_token,
+    CloudError, CloudProfile, MAX_ASKED, Player, PublicProfile, SharedProfile, ZETTEN_CLOUD,
+    ZettenCloud, valid_account_token,
 };
 
 const TIMEOUT: Duration = Duration::from_secs(20);

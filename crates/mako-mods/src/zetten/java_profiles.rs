@@ -1,4 +1,4 @@
-//! Os perfis do ZETTEN em Java, lidos (nunca escritos) para o ZETTEN em Rust.
+//! Os perfis do ZETTEN em Java: os arquivos deste computador são só lidos; o caminho de volta serve para a nuvem.
 
 use std::path::{Path, PathBuf};
 
@@ -20,8 +20,6 @@ enum As {
     Color,
     /// Só a transparência da cor, em porcentagem do valor de fábrica.
     AlphaOf(f64),
-    /// Se a cor aparece.
-    Visible,
     Times(f64),
     /// 100 menos o valor.
     Rest,
@@ -295,6 +293,11 @@ const MODS: &[(&str, &str, &[Link])] = &[
         &[
             ("color", "color", As::Color),
             ("color", "strength", As::AlphaOf(255.0)),
+            (
+                "target",
+                "target",
+                As::Pick(&[("DEFAULT", 0), ("BOTH", 1), ("BODY", 2), ("ARMOR", 3)]),
+            ),
         ],
     ),
     (
@@ -464,7 +467,6 @@ fn turned(id: &str, key: &str, how: As, value: &Value) -> Option<Value> {
             let percent = f64::from(argb(value)? >> 24) / whole * 100.0;
             Some(json!(percent.round()))
         }
-        As::Visible => Some(Value::Bool(argb(value)? >> 24 > 0)),
         As::Times(by) => Some(json!(number()? * by)),
         As::Rest => Some(json!(100.0 - number()?)),
         As::Under => Some(json!(100.0 / number()?.max(1.0))),
@@ -607,6 +609,198 @@ pub fn from_java(text: &str) -> Option<ModConfig> {
     ModConfig::from_json(&json!({ "mods": mods }).to_string()).ok()
 }
 
+/// O caminho de volta: um valor daqui no formato do Java. `old` é o que já estava no perfil.
+fn returned(id: &str, key: &str, how: As, value: &Value, old: Option<&Value>) -> Option<Value> {
+    let number = || value.as_f64().filter(|v| v.is_finite());
+    // O Java guarda também se a cor é arco-íris.
+    let painted = |argb: u32| {
+        let mut color = old.and_then(Value::as_object).cloned().unwrap_or_default();
+        color.insert("argb".into(), Value::from(format!("#{argb:08X}")));
+        color.entry("chroma").or_insert(Value::Bool(false));
+        Value::Object(color)
+    };
+    Some(match how {
+        As::Same if value.is_boolean() || value.is_number() => tidy(value),
+        As::Same => return None,
+        As::Not => Value::Bool(!value.as_bool()?),
+        As::Color => painted(crate::parse_color(value.as_str()?)?.rotate_right(8)),
+        As::AlphaOf(whole) => {
+            let alpha = (number()? / 100.0 * whole).round().clamp(0.0, 255.0) as u32;
+            painted(argb(old?)? & 0x00ff_ffff | alpha << 24)
+        }
+        As::Times(by) => tidy(&json!(number()? / by)),
+        As::Rest => tidy(&json!(100.0 - number()?)),
+        As::Under => tidy(&json!(100.0 / number()?.max(1.0))),
+        As::Key => {
+            let code = value.as_array()?.first().and_then(Value::as_i64);
+            json!(code.unwrap_or(-1))
+        }
+        As::Pick(names) => {
+            let info = crate::BUILTIN.iter().find(|info| info.id == id)?;
+            let def = info.settings.iter().find(|def| def.key == key)?;
+            let crate::catalog::SettingKind::Choice { options, .. } = def.kind else {
+                return None;
+            };
+            let at = options.iter().position(|name| value == *name)?;
+            Value::from(names.iter().find(|(_, n)| *n == at)?.0)
+        }
+    })
+}
+
+/// Sem o rastro de trocar de precisão (0.30000001192...).
+fn tidy(value: &Value) -> Value {
+    match value.as_f64() {
+        Some(number) if value.is_f64() => json!((number * 1e4).round() / 1e4),
+        _ => value.clone(),
+    }
+}
+
+fn drawing_code(rows: &Value) -> Option<String> {
+    let mut bits = vec![0_u8; (CROSSHAIR_GRID * CROSSHAIR_GRID).div_ceil(8)];
+    for (y, row) in rows.as_array()?.iter().take(CROSSHAIR_GRID).enumerate() {
+        let row = row.as_u64()?;
+        for x in (0..CROSSHAIR_GRID).filter(|x| row >> x & 1 != 0) {
+            let at = y * CROSSHAIR_GRID + x;
+            bits[at >> 3] |= 1 << (at & 7);
+        }
+    }
+    let code = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bits);
+    Some(format!("{DRAWING}{code}"))
+}
+
+/// O contrário de `special`.
+fn special_back(
+    java: &str,
+    state: &Value,
+    entry: &mut Map<String, Value>,
+    to: &mut Map<String, Value>,
+) {
+    let from = &state["settings"];
+    let text = |key: &str| from[key].as_str().unwrap_or_default();
+    let alpha = |key: &str| {
+        let color = crate::parse_color(text(key))?;
+        Some((f64::from(color & 0xff) / 2.55).round())
+    };
+    match java {
+        "scoreboard" => {
+            let shown = from["background"].as_f64().is_none_or(|v| v > 0.0);
+            to.insert("background".into(), Value::Bool(shown));
+        }
+        "crosshair" => {
+            if let Some(code) = drawing_code(&state["pixels"]) {
+                to.insert("style".into(), Value::from("CUSTOM"));
+                entry.insert("drawing".into(), Value::from(code));
+            } else if text("shape") == "Cruz" {
+                to.insert("style".into(), Value::from("CROSS"));
+                to.insert("gap".into(), json!(0));
+            }
+        }
+        "block_overlay" => {
+            if let Some(percent) = alpha("color") {
+                to.insert("outline".into(), Value::Bool(percent > 0.0));
+                if percent > 0.0 {
+                    to.insert("opacity".into(), json!(percent));
+                }
+            }
+            if let Some(percent) = alpha("fill_color") {
+                to.insert("fill_opacity".into(), json!(percent));
+            }
+        }
+        "clock" => {
+            to.insert("h24".into(), Value::Bool(text("format") != "12 horas"));
+        }
+        "chat_tweaks" => {
+            let hidden = from["background"].as_f64() == Some(0.0);
+            to.insert("no_background".into(), Value::Bool(hidden));
+        }
+        "nick" => {
+            to.insert("nick".into(), state["text"].clone());
+        }
+        "chat_hotkeys" => {
+            for (n, text) in state["texts"].as_array().into_iter().flatten().enumerate() {
+                to.insert(format!("text_{}", n + 1), text.clone());
+            }
+        }
+        // A versão do lugar da tabela, como o Java guarda.
+        "mush_overlay" => {
+            entry.insert("layout".into(), json!(2));
+        }
+        _ => {}
+    }
+}
+
+/// As opções daqui como um perfil do Java. O que só existe lá continua como estava em `before`.
+pub fn to_java(config: &ModConfig, before: Option<&Value>) -> Value {
+    let ours: Value = serde_json::from_str(&config.to_json()).unwrap_or_default();
+    let object = |value: Option<Value>| match value {
+        Some(Value::Object(map)) => map,
+        _ => Map::new(),
+    };
+    let mut modules = object(before.and_then(|root| root.get("modules")).cloned());
+    for (java, id, links) in MODS {
+        let Some(info) = crate::BUILTIN.iter().find(|info| info.id == *id) else {
+            continue;
+        };
+        let state = &ours["mods"][*id];
+        let mut entry = object(modules.remove(*java));
+        let mut settings = object(entry.remove("settings"));
+        // O par próprio do mod vale mais que o comum a todos.
+        let common = HUD
+            .iter()
+            .filter(|(key, own, _)| !links.iter().any(|(k, o, _)| k == key || o == own));
+        let pairs: Vec<&Link> = links.iter().chain(common).collect();
+        for def in info.settings {
+            let paired = |(key, own, _): &&&Link| *key == def.key || *own == def.key;
+            if !pairs.iter().any(|pair| paired(&pair))
+                && let Some(value) =
+                    returned(id, def.key, As::Same, &state["settings"][def.key], None)
+            {
+                settings.insert(def.key.into(), value);
+            }
+        }
+        let mut done: Vec<&str> = Vec::new();
+        for (key, own, how) in pairs {
+            // Uma opção de lá pode virar várias aqui: vale a primeira.
+            if done.contains(key) && !matches!(how, As::AlphaOf(_)) {
+                continue;
+            }
+            let value = &state["settings"][*own];
+            if let Some(value) = returned(id, own, *how, value, settings.get(*key)) {
+                settings.insert((*key).into(), value);
+                done.push(key);
+            }
+        }
+        if let Some(place) = state["hud"].as_object() {
+            let at = |key: &str| place.get(key).map(tidy).unwrap_or_default();
+            entry.insert("position".into(), json!({"x": at("x"), "y": at("y")}));
+            settings.insert("scale".into(), at("scale"));
+        }
+        special_back(java, state, &mut entry, &mut settings);
+        entry.insert("enabled".into(), Value::Bool(state["enabled"] == true));
+        entry.insert("settings".into(), Value::Object(settings));
+        modules.insert((*java).into(), Value::Object(entry));
+    }
+    json!({"formatVersion": 1, "modules": modules})
+}
+
+/// A configuração inteira daqui, sem as opções que estão no valor de fábrica: cabe na nuvem.
+pub fn small_config(config: &ModConfig) -> Value {
+    let whole = |config: &ModConfig| -> Value {
+        serde_json::from_str(&config.to_json()).unwrap_or_default()
+    };
+    let (mut ours, factory) = (whole(config), whole(&ModConfig::default()));
+    if let Some(mods) = ours.get_mut("mods").and_then(Value::as_object_mut) {
+        mods.retain(|id, entry| *entry != factory["mods"][id]);
+        for (id, entry) in mods {
+            let plain = &factory["mods"][id]["settings"];
+            if let Some(settings) = entry.get_mut("settings").and_then(Value::as_object_mut) {
+                settings.retain(|key, value| *value != plain[key]);
+            }
+        }
+    }
+    ours
+}
+
 /// A pasta dos perfis do ZETTEN em Java, onde o launcher guarda.
 pub fn java_profiles_dir() -> Option<PathBuf> {
     // Uma pasta de configurações de teste não mistura os perfis de verdade.
@@ -706,5 +900,40 @@ mod tests {
         assert_eq!(config.color(crate::BLOCK_OUTLINE, "color"), 0xffff_ffff);
         assert!(config.crosshair_pixels().is_some());
         assert!(from_java("{}").is_none() && from_java("oi").is_none());
+
+        // De volta ao Java: o que se liga aos dois volta igual, e o que é só de lá fica.
+        let before: Value = serde_json::from_str(text).unwrap();
+        let back = to_java(&config, Some(&before));
+        let modules = &back["modules"];
+        assert_eq!(modules["unknown"], json!({"enabled": true}));
+        assert_eq!(modules["fps"]["settings"]["format"], "VALUE_ONLY");
+        assert_eq!(modules["fps"]["settings"]["scale"], 1.5);
+        assert_eq!(
+            modules["fps"]["settings"]["text_color"]["argb"],
+            "#FF102030"
+        );
+        assert_eq!(modules["fps"]["position"], json!({"x": 0.5, "y": 0.25}));
+        assert_eq!(modules["perspective"]["settings"]["perspective_key"], -97);
+        assert_eq!(modules["zoom"]["settings"]["factor"], 4.0);
+        assert_eq!(
+            modules["crosshair"]["drawing"],
+            before["modules"]["crosshair"]["drawing"]
+        );
+        assert_eq!(from_java(&back.to_string()).unwrap(), config);
+        assert_eq!(
+            from_java(&to_java(&config, None).to_string()).unwrap(),
+            config
+        );
+    }
+
+    #[test]
+    fn zetten_the_small_config_loses_nothing() {
+        let mut config = ModConfig::default();
+        config.set_enabled(crate::FPS, !config.enabled(crate::FPS));
+        config.set_enabled(crate::ZOOM, false);
+        config.set_nick_text("Alguem");
+        let small = small_config(&config).to_string();
+        assert_eq!(ModConfig::from_json(&small).unwrap(), config);
+        assert!(small.len() < config.to_json().len() / 2);
     }
 }

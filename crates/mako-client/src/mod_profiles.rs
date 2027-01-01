@@ -499,6 +499,23 @@ impl ProfileStore {
         Ok(unique)
     }
 
+    /// Põe o perfil que veio da nuvem no lugar do que tem o mesmo nome lá, ou como um novo.
+    pub fn import_over(
+        &mut self,
+        name: &str,
+        config: ModConfig,
+        live: &ModConfig,
+        same: impl Fn(&str) -> bool,
+    ) -> Result<String, ProfileError> {
+        let Some(at) = self.profiles.iter().position(|p| same(&p.name)) else {
+            return self.import(name, config, live);
+        };
+        self.remember(live);
+        self.profiles[at].config = config;
+        self.active = at;
+        Ok(self.profiles[at].name.clone())
+    }
+
     fn taken(&self, name: &str, except: Option<usize>) -> bool {
         self.profiles
             .iter()

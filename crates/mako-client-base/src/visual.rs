@@ -5,10 +5,10 @@ use mako_mods::{
     OLD_ANIMATIONS, OldAnimations, PARTICLE_CHANGER, SettingValue, VIEW_MODEL,
 };
 use mako_physics::{SLOWNESS_POTION_UUID, SPEED_POTION_UUID, SPRINT_UUID};
-use mako_render::BlurLook;
 use mako_render::custom_sky::{BuiltinSky, CustomSkyLook, SkySource};
 use mako_render::daylight::VANILLA_HURT_FLASH;
 use mako_render::outline::OutlineStyle;
+use mako_render::{BlurLook, HurtPaint};
 
 const FIRE_DROP: f32 = 0.4;
 const HAND_PIVOT: Vec3 = Vec3::new(0.56, -0.52, -0.72);
@@ -19,6 +19,7 @@ pub struct Visual {
     pub outline: OutlineStyle,
     pub hit_colour: [f32; 3],
     pub hit_strength: f32,
+    pub hurt_paint: HurtPaint,
     pub no_sprint_fov: bool,
     pub no_effects_fov: bool,
     pub custom_fov: Option<f32>,
@@ -205,6 +206,7 @@ impl Default for Visual {
             outline: OutlineStyle::default(),
             hit_colour: [1.0, 0.0, 0.0],
             hit_strength: VANILLA_HURT_FLASH,
+            hurt_paint: HurtPaint::Game,
             no_sprint_fov: false,
             no_effects_fov: false,
             custom_fov: None,
@@ -259,6 +261,7 @@ impl Visual {
             let [r, g, b, _] = rgba(config.color(HIT_COLOUR, "color"));
             visual.hit_colour = [r, g, b];
             visual.hit_strength = number(config, HIT_COLOUR, "strength", 30.0) / 100.0;
+            visual.hurt_paint = HurtPaint::from_index(config.choice(HIT_COLOUR, "target"));
         }
         visual.glint = GlintStyle::resolve(config, active(GLINT_COLOR));
         visual.old = OldAnimations::resolve(config, active(OLD_ANIMATIONS));

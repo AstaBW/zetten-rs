@@ -49,9 +49,11 @@ const SKULL: u16 = 397;
 const PORKCHOP: u16 = 319;
 const DIAMOND: u16 = 264;
 const PLAYER_UNITS: f32 = 2.0;
+const DIAMOND_ARMOUR: u8 = 3;
 
 pub fn size(id: &str) -> Option<(f32, f32)> {
     Some(match id {
+        mako_mods::HIT_COLOUR if !mako_mods::MAKO_EXTRAS => HitPreview::SIZE,
         mako_mods::HIT_COLOUR => (90.0, 48.0),
         mako_mods::NICK_HIDER => (90.0, 50.0),
         mako_mods::BLOCK_OUTLINE => (104.0, 44.0),
@@ -380,6 +382,74 @@ impl LockerPreview {
             armour: [None; ARMOUR_SLOTS],
         };
         mesh.showcase_player(&player, self.anchor, self.yaw, self.scale);
+    }
+}
+
+/// Dois personagens de verdade na página do Hit Color: um parado e o outro apanhando.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HitPreview {
+    feet: [(f32, f32); 2],
+    scale: f32,
+    paint: mako_render::HurtPaint,
+    old_armour: bool,
+    /// A cor escolhida na página, mesmo com o mod desligado.
+    pub colour: [f32; 3],
+    pub strength: f32,
+}
+
+impl HitPreview {
+    pub const SIZE: (f32, f32) = (116.0, 132.0);
+    /// O meio de cada personagem e o chão dos dois, dentro de `SIZE`.
+    pub const MIDDLES: [f32; 2] = [29.0, 87.0];
+    pub const FLOOR: f32 = 114.0;
+    const BLOCK: f32 = 54.0;
+    const CHEST_AND_BOOTS: [usize; 2] = [2, 0];
+
+    /// `x, y` e `fit` nas medidas do menu; `factor` leva para as da interface do jogo.
+    pub fn new((x, y): (f32, f32), fit: f32, factor: f32, mods: &Mods) -> Self {
+        let id = mako_mods::HIT_COLOUR;
+        let color = mods.config.color(id, "color");
+        let channel = |shift: u32| ((color >> shift) & 0xff) as f32 / 255.0;
+        Self {
+            feet: Self::MIDDLES.map(|middle| {
+                (
+                    (x + middle * fit) * factor,
+                    (y + Self::FLOOR * fit) * factor,
+                )
+            }),
+            scale: Self::BLOCK * fit * factor,
+            paint: mako_render::HurtPaint::from_index(mods.config.choice(id, "target")),
+            old_armour: mods.visual.old.armour_tint,
+            colour: [channel(24), channel(16), channel(8)],
+            strength: (number(mods, id, "strength", 30.0) / 100.0).clamp(0.0, 1.0),
+        }
+    }
+
+    /// `own` é o jogador parado, com a pele dele.
+    pub fn draw(self, mesh: &mut EntityMesh, own: &PlayerInstance) {
+        let mut player = *own;
+        player.cape = None;
+        for slot in Self::CHEST_AND_BOOTS {
+            player.armour[slot] = Some(mako_render::Armour {
+                material: DIAMOND_ARMOUR,
+                dye: None,
+                enchanted: false,
+            });
+        }
+        mesh.set_old_look(false, self.old_armour);
+        mesh.set_hurt_paint(self.paint);
+        for (at, hurt) in self.feet.into_iter().zip([false, true]) {
+            player.hurt = hurt;
+            player.pose = PlayerPose {
+                limb_swing: if hurt { 1.2 } else { 0.0 },
+                limb_amount: if hurt { 0.55 } else { 0.0 },
+                ..PlayerPose::default()
+            };
+            let turn = if hurt { -22.0 } else { 22.0 };
+            mesh.stage_player(&player, at, (turn, 0.0, 0.0), self.scale, None, None);
+        }
+        mesh.set_old_look(false, false);
+        mesh.set_hurt_paint(mako_render::HurtPaint::Game);
     }
 }
 
@@ -1130,6 +1200,28 @@ fn glint(p: &mut Painter, mods: &Mods) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn zetten_the_hit_preview_shows_the_chosen_colour_even_with_the_mod_off() {
+        // A opção só existe no catálogo do ZETTEN.
+        if mako_mods::MAKO_EXTRAS {
+            return;
+        }
+        let id = mako_mods::HIT_COLOUR;
+        let mut mods = Mods::new(mako_mods::ModConfig::default(), None);
+        mods.config.set_enabled(id, false);
+        mods.config
+            .set_value(id, "color", SettingValue::Color(0x00ff_00ff));
+        mods.config
+            .set_value(id, "strength", SettingValue::Number(50.0));
+        mods.config.set_value(id, "target", SettingValue::Choice(2));
+        let preview = HitPreview::new((10.0, 20.0), 1.0, 2.0, &mods);
+        assert_eq!(preview.colour, [0.0, 1.0, 0.0]);
+        assert_eq!(preview.strength, 0.5);
+        assert_eq!(preview.paint, mako_render::HurtPaint::Body);
+        assert!(preview.feet[0].0 < preview.feet[1].0);
+        assert_eq!(preview.feet[0].1, preview.feet[1].1);
+    }
 
     #[test]
     fn the_health_preview_keeps_models_when_mob_hearts_are_disabled() {

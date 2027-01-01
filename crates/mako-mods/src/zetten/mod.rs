@@ -20,7 +20,7 @@ pub use cps::{CPS_FORMATS, ClickCounter, cps_text, hud_line};
 pub use frames::{FRAME_COLUMNS, FrameColumn, FrameSummary, FrameTimes};
 pub use height::{blocks_left, height_limit_in};
 pub use hits::{HitStats, HitView, distance_to_box};
-pub use java_profiles::{from_java, java_profiles_dir, read_java_profiles};
+pub use java_profiles::{from_java, java_profiles_dir, read_java_profiles, small_config, to_java};
 pub use sounds::SoundFilter;
 
 pub const REACH: &str = "reach";

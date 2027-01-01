@@ -83,7 +83,7 @@ const fn item(id: &'static str, slot: Slot, name: &'static str) -> Item {
 }
 
 /// Os itens de `CosmeticCatalog.java`, na mesma ordem.
-pub static ITEMS: [Item; 49] = [
+pub static ITEMS: [Item; 50] = [
     item("cape_white_girl", Slot::Cape, "White Girl"),
     item("cape_natsuki", Slot::Cape, "Natsuki"),
     item("cape_clover", Slot::Cape, "Clover"),
@@ -98,6 +98,7 @@ pub static ITEMS: [Item; 49] = [
     item("cape_red_cloud", Slot::Cape, "Nuvem Vermelha"),
     item("cape_greed", Slot::Cape, "Avareza"),
     item("cape_spain", Slot::Cape, "Espanha"),
+    item("cape_mio", Slot::Cape, "Mio chan"),
     item("cape_zetten", Slot::Cape, "Capa 絶天"),
     item("cape_custom", Slot::Cape, "Capa Personalizada"),
     item("wings_black", Slot::Wings, "Asas de Dragão"),

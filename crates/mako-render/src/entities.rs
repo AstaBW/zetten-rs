@@ -196,6 +196,39 @@ const LABEL_SHADOW_FACTOR: f32 = 0.25;
 const LABEL_BASELINE: f32 = 8.0;
 const LABEL_SCALE_RANGE: (f32, f32) = (0.5, 2.0);
 const HURT_TINT: f32 = 0.3;
+
+/// Hit Color: o que a cor do dano pinta em quem usa armadura.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum HurtPaint {
+    /// Como o jogo faz: o corpo; a armadura só com a opção das Animações 1.7.
+    #[default]
+    Game,
+    Both,
+    Body,
+    Armour,
+}
+
+impl HurtPaint {
+    pub fn from_index(index: usize) -> Self {
+        [Self::Game, Self::Both, Self::Body, Self::Armour]
+            .get(index)
+            .copied()
+            .unwrap_or_default()
+    }
+
+    /// Sem armadura nenhuma não haveria onde mostrar o dano: aí o corpo pisca como sempre.
+    pub(crate) fn body(self, armoured: bool) -> bool {
+        self != Self::Armour || !armoured
+    }
+
+    pub fn armour(self, game: bool) -> bool {
+        match self {
+            Self::Game => game,
+            Self::Both | Self::Armour => true,
+            Self::Body => false,
+        }
+    }
+}
 const PLAIN_COLOR: Color = [0.03, 0.45, 1.0, 1.0];
 
 #[repr(C)]
@@ -588,6 +621,8 @@ pub struct EntityMesh {
     old_held: bool,
     old_block: bool,
     armour_hurt: bool,
+    hurt_paint: HurtPaint,
+    pub(crate) plain_hurt: bool,
     ghost: bool,
     /// Whether whole boxes are sent as one record each instead of as vertices.
     box_instances: bool,
@@ -633,6 +668,8 @@ impl Default for EntityMesh {
             old_held: false,
             old_block: false,
             armour_hurt: false,
+            hurt_paint: HurtPaint::Game,
+            plain_hurt: false,
             ghost: false,
             box_instances: false,
             gpu_skins: false,
@@ -764,6 +801,20 @@ impl EntityMesh {
     pub fn set_old_look(&mut self, old_held: bool, armour_hurt: bool) {
         self.old_held = old_held;
         self.armour_hurt = armour_hurt;
+    }
+
+    pub fn set_hurt_paint(&mut self, paint: HurtPaint) {
+        self.hurt_paint = paint;
+    }
+
+    /// Whether the hurt flash also covers the armour.
+    pub(crate) fn armour_flashes(&self) -> bool {
+        self.hurt_paint.armour(self.armour_hurt)
+    }
+
+    /// Whether the hurt flash covers the body of someone wearing this.
+    pub(crate) fn body_flashes(&self, armour: &[Option<Armour>; ARMOUR_SLOTS]) -> bool {
+        self.hurt_paint.body(armour.iter().any(Option::is_some))
     }
 
     /// A espada atravessada no corpo de quem defende em terceira pessoa, como no 1.7.
@@ -904,6 +955,7 @@ impl EntityMesh {
         self.old_held = of.old_held;
         self.old_block = of.old_block;
         self.armour_hurt = of.armour_hurt;
+        self.hurt_paint = of.hurt_paint;
         self.ghost = of.ghost;
         self.box_instances = of.box_instances;
         self.gpu_skins = of.gpu_skins;
@@ -1778,7 +1830,12 @@ impl EntityMesh {
             (None, SkinModel::Slim) => ALEX_ORIGIN,
         };
         let textured = player.textured || player.skin.is_some();
-        let hurt = if player.hurt { HURT_TINT } else { 0.0 };
+        let flash = if player.hurt { HURT_TINT } else { 0.0 };
+        let hurt = if self.body_flashes(&player.armour) {
+            flash
+        } else {
+            0.0
+        };
         let extra = [if textured { 1.0 } else { 0.0 }, hurt];
         let mut base = if textured { [1.0; 4] } else { PLAIN_COLOR };
         if self.ghost {
@@ -1823,7 +1880,7 @@ impl EntityMesh {
             };
             self.cape_cloth(&rows, light, (origin, scale));
         }
-        let armour_hurt = if self.armour_hurt { hurt } else { 0.0 };
+        let armour_hurt = if self.armour_flashes() { flash } else { 0.0 };
         let mut armour = player.armour;
         if let Some(helmet) = Attach::Head.armour_slot()
             && !self.ghost
@@ -3955,6 +4012,9 @@ impl EntityRenderer {
 
     pub fn set_fog(&self, queue: &GatedQueue, fog: &FogUniform) {
         queue.write_buffer(&self.world.fog, 0, bytemuck::bytes_of(fog));
+        // Os personagens das telas não têm névoa, mas piscam na mesma cor dos do mundo.
+        let gui = FogUniform::clear_with_hit_of(fog);
+        queue.write_buffer(&self.gui.fog, 0, bytemuck::bytes_of(&gui));
     }
 
     pub fn set_mob_textures(&self, queue: &GatedQueue, textures: &[Option<Image>]) {
@@ -4393,6 +4453,40 @@ mod tests {
         assert_eq!(hurt_armour(true), (true, true));
         assert_eq!(hurt_armour(false), (false, true));
         assert!(!EntityMesh::default().armour_hurt);
+    }
+
+    #[test]
+    fn zetten_the_hit_colour_paints_only_what_was_chosen() {
+        let flashes = |paint: HurtPaint, old: bool, armoured: bool| {
+            let mut mesh = EntityMesh::default();
+            mesh.set_old_look(false, old);
+            mesh.set_hurt_paint(paint);
+            mesh.player(&PlayerInstance {
+                armour: if armoured {
+                    suit(2, None)
+                } else {
+                    Default::default()
+                },
+                hurt: true,
+                ..player(SkinModel::Classic, true)
+            });
+            let vertices = &mesh.batches[Layer::Model as usize].vertices;
+            let is_armour = |v: &&EntityVertex| v.uv[1] * SHEET_HEIGHT as f32 >= ARMOUR_TOP as f32;
+            (
+                vertices.iter().filter(is_armour).any(|v| v.extra[1] > 0.0),
+                vertices
+                    .iter()
+                    .filter(|v| !is_armour(v))
+                    .any(|v| v.extra[1] > 0.0),
+            )
+        };
+        for old in [false, true] {
+            assert_eq!(flashes(HurtPaint::Game, old, true), (old, true));
+            assert_eq!(flashes(HurtPaint::Both, old, true), (true, true));
+            assert_eq!(flashes(HurtPaint::Body, old, true), (false, true));
+            assert_eq!(flashes(HurtPaint::Armour, old, true), (true, false));
+            assert_eq!(flashes(HurtPaint::Armour, old, false), (false, true));
+        }
     }
 
     #[test]

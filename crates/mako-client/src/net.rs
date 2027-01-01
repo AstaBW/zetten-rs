@@ -188,6 +188,8 @@ pub struct Changes {
     pub dirty: Vec<SectionPos>,
     dirty_columns: Vec<ColumnPos>,
     pub player: Vec<PlayerUpdate>,
+    /// Os blocos que o servidor trocou, só para a anotação das travadas.
+    pub blocks: Vec<([i32; 3], u16)>,
     pub food: Option<i32>,
     pub health: Option<f32>,
     pub chat: Vec<(String, i8)>,
@@ -760,6 +762,9 @@ impl NetSession {
                 self.stats.chunks_unloaded += 1;
             }
             ServerEvent::BlockChanged { x, y, z, state } => {
+                if changes.blocks.len() < 256 {
+                    changes.blocks.push(([x, y, z], state.id()));
+                }
                 if world.set_block_lit(x, y, z, state, &mut changes.dirty) {
                     self.stats.block_changes += 1;
                 }

@@ -126,6 +126,17 @@ impl StuckLog {
         let _ = write!(self.notes, " {what};");
     }
 
+    /// O servidor trocou um bloco; só interessa o que fica perto do jogador.
+    pub fn block(&mut self, player: &Player, at: [i32; 3], id: u16) {
+        let near = [player.x, player.y, player.z]
+            .iter()
+            .zip(at)
+            .all(|(p, b)| (p - f64::from(b) - 0.5).abs() < 4.0);
+        if near && self.notes.len() < 2000 {
+            self.note(format_args!("bloco {at:?} vira {id}"));
+        }
+    }
+
     /// Escreve na hora, sem esperar um puxão.
     pub fn mark(&mut self, what: std::fmt::Arguments) {
         self.line(&what.to_string());

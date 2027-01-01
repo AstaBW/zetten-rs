@@ -4,6 +4,7 @@ use mako_mods::ModConfig;
 use mako_render::{Ui, Weight, rgb};
 use winit::keyboard::KeyCode;
 
+use super::cloud_profiles::{self, Cloud, cloud_name, saved_at};
 use super::public_profiles::{Answer, Public, code_of};
 use super::zetten::ProfilesView;
 use super::{DANGER, Hit, ModMenu, SEARCH_H, TEXT, fit, wrap};
@@ -24,6 +25,17 @@ const BUTTON_H: f32 = 16.0;
 const FIELD_H: f32 = 15.0;
 const SMALL: f32 = 4.8;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum Tab {
+    /// "Meus perfis".
+    #[default]
+    Own,
+    /// "Nuvem".
+    Cloud,
+    /// "Públicos".
+    Public,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum ProfileHit {
     Chip,
@@ -38,8 +50,10 @@ pub(super) enum ProfileHit {
     CopyCode,
     PasteCode,
     Server,
-    /// "Meus perfis" ou "Públicos".
-    Tab(bool),
+    Tab(Tab),
+    CloudSave,
+    CloudPick(usize),
+    CloudDelete(usize),
     /// "Mais usados" ou "Mais novos".
     Newest(bool),
     UseCode,
@@ -71,8 +85,8 @@ pub(super) struct Profiles {
     /// A short result line under the buttons, red when it is a problem.
     notice: Option<(String, bool)>,
     request: Option<ClipboardRequest>,
-    /// Na aba "Públicos".
-    on_public: bool,
+    tab: Tab,
+    cloud: Cloud,
     public: Public,
     code: String,
     /// The server the player is on, as a [`server_key`].
@@ -90,7 +104,7 @@ impl Profiles {
         self.confirm = None;
         self.error = None;
         self.notice = None;
-        self.on_public = false;
+        self.tab = Tab::Own;
     }
 
     fn ensure(&mut self, mods: &Mods) {
@@ -133,7 +147,17 @@ impl ModMenu {
                 .server
                 .clone()
                 .map(|key| (key.clone(), store.for_server(&key) == Some(active))),
-            public: profiles.on_public.then(|| super::zetten::PublicView {
+            cloud: (profiles.tab == Tab::Cloud).then(|| super::zetten::CloudView {
+                entries: profiles.cloud.entries.as_ref().map(|list| {
+                    let row = |entry: &mako_auth::CloudProfile| {
+                        let asks = profiles.cloud.confirm.as_ref() == Some(&entry.name);
+                        (entry.name.clone(), saved_at(entry.updated), asks)
+                    };
+                    list.iter().map(row).collect()
+                }),
+                busy: profiles.cloud.busy(),
+            }),
+            public: (profiles.tab == Tab::Public).then(|| super::zetten::PublicView {
                 entries: profiles.public.entries.clone(),
                 newest: profiles.public.newest,
                 busy: profiles.public.busy(),
@@ -178,6 +202,71 @@ impl ModMenu {
         }
     }
 
+    /// A conta que está jogando, para a aba "Nuvem".
+    pub fn set_cloud_account(
+        &mut self,
+        cloud: Option<mako_auth::ZettenCloud>,
+        player: Option<&mako_auth::Player>,
+    ) {
+        self.profiles.cloud.set_account(cloud, player);
+    }
+
+    /// A lista da nuvem é pedida só com a aba dela aberta.
+    pub(super) fn want_cloud_profiles(&mut self) {
+        self.profiles.cloud.want_list();
+    }
+
+    pub(super) fn poll_cloud_profiles(&mut self, mods: &mut Mods) {
+        match self.profiles.cloud.poll() {
+            None | Some(cloud_profiles::Answer::Listed) => {}
+            Some(cloud_profiles::Answer::Said(text, danger)) => {
+                self.profiles.notice = Some((text, danger));
+            }
+            Some(cloud_profiles::Answer::Use(saved, shared)) => {
+                self.profiles.ensure(mods);
+                // O nome daqui pode ser mais curto que o da nuvem.
+                let short = cloud_name(&shared.name);
+                let same = |name: &str| {
+                    let name = cloud_name(name);
+                    name == saved || name == short
+                };
+                let live = &mods.config;
+                let store = self.profiles.store.as_mut();
+                let done = store.map(|store| {
+                    store.import_over(&shared.name, shared.config.clone(), live, same)
+                });
+                match done {
+                    Some(Ok(name)) => {
+                        self.profiles.save();
+                        self.game.apply_lines(&shared.options);
+                        self.game_changed = true;
+                        self.pending_save = true;
+                        self.apply_profile(shared.config, mods);
+                        let name = crate::zetten_pt::pt(&name);
+                        let text = format!("Perfil \"{name}\" baixado e em uso.");
+                        self.profiles.notice = Some((text, false));
+                    }
+                    Some(Err(error)) => {
+                        self.profiles.notice = Some((error.to_string(), true));
+                    }
+                    None => {}
+                }
+            }
+        }
+    }
+
+    fn cloud_entry(&self, index: usize) -> Option<String> {
+        let list = self.profiles.cloud.entries.as_ref()?;
+        Some(list.get(index)?.name.clone())
+    }
+
+    /// A aba "Nuvem" com uma lista de exemplo, para as fotos.
+    pub fn show_cloud_profiles(&mut self, list: Vec<mako_auth::CloudProfile>, mods: &mut Mods) {
+        self.profile_action(ProfileHit::Chip, mods);
+        self.profile_action(ProfileHit::Tab(Tab::Cloud), mods);
+        self.profiles.cloud.entries = Some(list);
+    }
+
     fn use_public_code(&mut self, text: &str) {
         if self.profiles.public.busy() || text.trim().is_empty() {
             return;
@@ -193,7 +282,7 @@ impl ModMenu {
     /// A aba "Públicos" com uma lista de exemplo, para as fotos.
     pub fn show_public_profiles(&mut self, list: Vec<mako_auth::PublicProfile>, mods: &mut Mods) {
         self.profile_action(ProfileHit::Chip, mods);
-        self.profile_action(ProfileHit::Tab(true), mods);
+        self.profile_action(ProfileHit::Tab(Tab::Public), mods);
         self.profiles.public.entries = Some(list);
     }
 
@@ -447,16 +536,50 @@ impl ModMenu {
         if action != ProfileHit::Delete {
             self.profiles.confirm = None;
         }
+        if !matches!(action, ProfileHit::CloudDelete(_)) {
+            self.profiles.cloud.confirm = None;
+        }
         if !matches!(action, ProfileHit::Panel | ProfileHit::Name) {
             self.profiles.notice = None;
         }
         match action {
             ProfileHit::Panel | ProfileHit::Name => {}
-            ProfileHit::Tab(public) => {
-                self.profiles.on_public = public;
+            ProfileHit::CloudSave => {
+                let store = self.profiles.store.as_ref();
+                if let Some(name) = store.map(|store| store.active_name().to_owned())
+                    && !self.profiles.cloud.busy()
+                {
+                    let (config, options) = (mods.config.clone(), self.game.to_text());
+                    self.profiles.cloud.save(&name, config, options);
+                }
+            }
+            ProfileHit::CloudPick(index) => {
+                if let Some(name) = self.cloud_entry(index)
+                    && !self.profiles.cloud.busy()
+                {
+                    self.profiles.cloud.fetch(name);
+                }
+            }
+            ProfileHit::CloudDelete(index) => {
+                let Some(name) = self.cloud_entry(index) else {
+                    return;
+                };
+                if self.profiles.cloud.busy() {
+                    return;
+                }
+                if self.profiles.cloud.confirm.as_ref() == Some(&name) {
+                    self.profiles.cloud.confirm = None;
+                    self.profiles.cloud.delete(name);
+                } else {
+                    self.profiles.cloud.confirm = Some(name);
+                }
+            }
+            ProfileHit::Tab(tab) => {
+                self.profiles.tab = tab;
                 self.profiles.edit = None;
                 self.profiles.error = None;
                 self.profiles.public.refresh();
+                self.profiles.cloud.refresh();
                 self.list_scroll.reset();
             }
             ProfileHit::Newest(newest) => {
@@ -729,7 +852,7 @@ impl ModMenu {
             }
             return true;
         }
-        if self.profiles.open && self.profiles.on_public {
+        if self.profiles.open && self.profiles.tab == Tab::Public {
             match (code, text) {
                 (KeyCode::Backspace, _) => {
                     self.profiles.code.pop();

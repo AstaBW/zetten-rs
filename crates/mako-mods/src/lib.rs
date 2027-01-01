@@ -42,7 +42,7 @@ pub use zetten::{
     MUSH_OVERLAY, MUSIC, NO_HIT_DELAY, NO_SCROLL, REACH, REPLAY, SCREENSHOTS, SKIN_3D,
     SOUND_FILTER, STRETCHED, SoundFilter, TIME_CHANGER, WEATHER_CHANGER, blocks_left,
     clean_chat_text, cps_text, distance_to_box, from_java, height_limit_in, hud_line,
-    java_profiles_dir, read_java_profiles,
+    java_profiles_dir, read_java_profiles, small_config, to_java,
 };
 
 pub use catalog::{

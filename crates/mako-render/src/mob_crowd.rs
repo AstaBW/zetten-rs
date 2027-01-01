@@ -174,7 +174,12 @@ impl MobDraw<'_> {
     fn draw_parts(&self, mesh: &mut EntityMesh) {
         let p = &self.mob;
         if self.body {
-            mesh.mob(p);
+            let clean = (p.hurt || p.death > 0.0)
+                && self
+                    .armour
+                    .as_ref()
+                    .is_some_and(|armour| !mesh.body_flashes(armour));
+            mesh.mob_flashing(p, !clean);
         }
         if let Some(held) = &self.held {
             mesh.mob_held(p, held);

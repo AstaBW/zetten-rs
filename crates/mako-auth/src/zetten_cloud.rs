@@ -79,6 +79,14 @@ pub struct PublicProfile {
     pub uses: u64,
 }
 
+/// Um perfil guardado na conta.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CloudProfile {
+    pub name: String,
+    /// Quando foi salvo, em milissegundos.
+    pub updated: i64,
+}
+
 /// Um perfil público baixado; `data` é o `ProfileBundle` do Java, ainda em texto.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SharedProfile {
@@ -298,6 +306,43 @@ impl ZettenCloud {
             mc: written(&reply, "mc"),
             data: data.ok_or_else(|| CloudError::new("bad_data"))?.into(),
         })
+    }
+
+    /// Os perfis guardados na conta.
+    pub fn cloud_profiles(&self, player: &Player) -> Result<Vec<CloudProfile>, CloudError> {
+        let reply = self.authed(player, "/cloud/list", Map::new())?;
+        let list = reply.get("profiles").and_then(Value::as_array);
+        let list = list.ok_or_else(|| CloudError::new("network"))?;
+        Ok(list
+            .iter()
+            .map(|entry| CloudProfile {
+                name: written(entry, "name"),
+                updated: entry.get("updated").and_then(Value::as_i64).unwrap_or(0),
+            })
+            .filter(|entry| !entry.name.is_empty())
+            .collect())
+    }
+
+    fn named(name: &str) -> Map<String, Value> {
+        Map::from_iter([("name".to_owned(), name.into())])
+    }
+
+    /// O conteúdo de um perfil guardado na conta.
+    pub fn cloud_profile(&self, player: &Player, name: &str) -> Result<String, CloudError> {
+        let reply = self.authed(player, "/cloud/get", Self::named(name))?;
+        let data = reply.get("data").and_then(Value::as_str);
+        Ok(data.ok_or_else(|| CloudError::new("bad_data"))?.into())
+    }
+
+    pub fn save_profile(&self, player: &Player, name: &str, data: &str) -> Result<(), CloudError> {
+        let mut body = Self::named(name);
+        body.insert("data".into(), data.into());
+        self.authed(player, "/cloud/save", body).map(|_| ())
+    }
+
+    pub fn delete_profile(&self, player: &Player, name: &str) -> Result<(), CloudError> {
+        let done = self.authed(player, "/cloud/delete", Self::named(name));
+        done.map(|_| ())
     }
 
     /// "Estou usando isto" e "quem destes jogadores também usa o ZETTEN".

@@ -1237,7 +1237,11 @@ impl EntityMesh {
             |part| rig.joints[part as usize].matrix(),
             root,
             Mat3::IDENTITY,
-            if p.hurt { ARMOUR_HURT_TINT } else { 0.0 },
+            if p.hurt && self.armour_flashes() {
+                ARMOUR_HURT_TINT
+            } else {
+                0.0
+            },
         );
         self.lamp = before;
     }
@@ -1263,6 +1267,13 @@ impl EntityMesh {
 
     pub fn mob(&mut self, p: &MobInstance) {
         self.mob_transformed(p, None);
+    }
+
+    /// The mob, with the hurt flash left out when the colour goes only on its armour.
+    pub(crate) fn mob_flashing(&mut self, p: &MobInstance, flashes: bool) {
+        self.plain_hurt = !flashes;
+        self.mob(p);
+        self.plain_hurt = false;
     }
 
     pub fn spawner_mob(&mut self, p: &MobInstance, transform: Mat4) {
@@ -1308,7 +1319,7 @@ impl EntityMesh {
         };
         let extra = if flash != 0.0 {
             [1.0, -flash.clamp(0.0, 1.0)]
-        } else if p.hurt || p.death > 0.0 {
+        } else if (p.hurt || p.death > 0.0) && !self.plain_hurt {
             [1.0, HURT_TINT]
         } else {
             [1.0, 0.0]

@@ -804,6 +804,17 @@ pub const BUILTIN: &[ModInfo] = &[
         &[
             color("color", "Cor", 0xb04c_ffff, false),
             range("strength", "Intensidade (%)", PERCENT, 40.0),
+            choice(
+                "target",
+                "Onde pinta",
+                &[
+                    "Padrão do jogo",
+                    "Personagem e armadura",
+                    "Só o personagem",
+                    "Só a armadura",
+                ],
+                0,
+            ),
         ],
     ),
     visual(

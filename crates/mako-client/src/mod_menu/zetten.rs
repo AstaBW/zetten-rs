@@ -2,7 +2,7 @@
 //!
 //! Só o desenho é daqui. O que cada clique faz continua em `ModMenu::activate`.
 
-use super::profiles::ProfileHit;
+use super::profiles::{ProfileHit, Tab};
 use super::*;
 use crate::widgets::Rect;
 use crate::zetten_pt::pt;
@@ -72,7 +72,12 @@ fn preview_of(id: &str, mods: &Mods, frame: &HudFrame) -> Option<((f32, f32), f3
         let scale = mods.config.placement(id).map_or(1.0, |place| place.scale);
         (size, scale)
     });
-    hud.or_else(|| mod_preview::size(id).map(|size| (size, 1.0)))
+    let most = if id == mako_mods::HIT_COLOUR {
+        1.3
+    } else {
+        1.0
+    };
+    hud.or_else(|| mod_preview::size(id).map(|size| (size, most)))
 }
 
 /// A prévia ao lado das opções, ou em cima quando a janela é estreita ou o mod é largo demais.
@@ -843,6 +848,12 @@ impl ModMenu {
             ((from + (side - part * fit) / 2.0) * base).round() / step
         };
         let origin = (at(room.x, room.w, size.0), at(room.y, room.h, size.1));
+        if id == mako_mods::HIT_COLOUR {
+            let corner = (origin.0 * fit, origin.1 * fit);
+            self.draw_hit_preview(ui, corner, fit, base / gui_scale, mods);
+            self.preview_tag(ui, well, name);
+            return;
+        }
         ui.set_scale(step);
         let mut doll = None;
         if hud_size(id, mods, frame).is_some() {
@@ -862,9 +873,39 @@ impl ModMenu {
             self.dolls.push(spot);
             ui.split_for_models();
         }
-        let tag = area(well.x + 5.0, well.y + 5.0, name, 12.0);
+        self.preview_tag(ui, well, name);
+    }
+
+    fn preview_tag(&self, ui: &mut Ui, well: Rect, width: f32) {
+        let tag = area(well.x + 5.0, well.y + 5.0, width, 12.0);
         z::rounded(ui, tag, 3.0, 0xd008_0808);
         z::text(ui, tag.x + 4.0, tag.y + 2.0, "Prévia", z::TEXT);
+    }
+
+    /// A sombra no chão e o nome de cada um; os personagens entram por cima disto.
+    fn draw_hit_preview(
+        &mut self,
+        ui: &mut Ui,
+        (x, y): (f32, f32),
+        fit: f32,
+        factor: f32,
+        mods: &Mods,
+    ) {
+        for (middle, label) in HitPreview::MIDDLES.into_iter().zip(["Normal", "Dano"]) {
+            let middle = x + middle * fit;
+            let floor = y + HitPreview::FLOOR * fit;
+            for (half, alpha) in [(21.0, 0x3000_0000), (16.0, 0x4000_0000)] {
+                let (w, h) = (half * 2.0 * fit, half * 0.42 * fit);
+                let shadow = area(middle - w / 2.0, floor - h / 2.0, w, h);
+                z::rounded(ui, shadow, h / 2.0, alpha);
+            }
+            let w = z::width(ui, label) + 8.0;
+            let tag = area(middle - w / 2.0, floor + 7.0 * fit, w, 12.0);
+            z::rounded(ui, tag, 3.0, 0xd008_0808);
+            z::text(ui, tag.x + 4.0, tag.y + 2.0, label, z::TEXT);
+        }
+        self.hit_preview = Some(HitPreview::new((x, y), fit, factor, mods));
+        ui.split_for_models();
     }
 
     /// O fundo e o nome de uma linha de opção; devolve o quanto o mouse já acendeu.
@@ -1234,8 +1275,16 @@ pub(super) struct ProfilesView {
     pub message: Option<(String, bool)>,
     /// O servidor em que o jogador está, e se este perfil já é o dele.
     pub server: Option<(String, bool)>,
+    /// A aba "Nuvem", quando é ela que está aberta.
+    pub cloud: Option<CloudView>,
     /// A aba "Públicos", quando é ela que está aberta.
     pub public: Option<PublicView>,
+}
+
+pub(super) struct CloudView {
+    /// O nome, quando foi salvo e se espera o segundo clique para apagar; `None` enquanto a lista não chega.
+    pub entries: Option<Vec<(String, String, bool)>>,
+    pub busy: bool,
 }
 
 pub(super) struct PublicView {
@@ -1253,19 +1302,30 @@ impl ModMenu {
         };
         let subtitle = "Cada perfil guarda os seus mods e as opções deles";
         Self::zetten_title(ui, c, "Perfis", subtitle);
-        let half = (c.w - 4.0) / 2.0;
-        for (n, (public, label, icon)) in [
-            (false, "Meus perfis", art::PROFILES),
-            (true, "Públicos", art::MULTIPLAYER),
+        let tab = match (&view.cloud, &view.public) {
+            (Some(_), _) => Tab::Cloud,
+            (None, Some(_)) => Tab::Public,
+            (None, None) => Tab::Own,
+        };
+        let wide = (c.w - 8.0) / 3.0;
+        for (n, (this, label, icon)) in [
+            (Tab::Own, "Meus perfis", art::PROFILES),
+            (Tab::Cloud, "Nuvem", art::ARROW_UP),
+            (Tab::Public, "Públicos", art::MULTIPLAYER),
         ]
         .into_iter()
         .enumerate()
         {
-            let r = area(c.x + n as f32 * (half + 4.0), c.y + 40.0, half, 16.0);
-            let hit = Hit::Profile(ProfileHit::Tab(public));
-            self.zetten_choice(ui, r, hit, view.public.is_some() == public, (label, icon));
+            let r = area(c.x + n as f32 * (wide + 4.0), c.y + 40.0, wide, 16.0);
+            let hit = Hit::Profile(ProfileHit::Tab(this));
+            self.zetten_choice(ui, r, hit, tab == this, (label, icon));
         }
         let top = c.y + 62.0;
+        if let Some(cloud) = &view.cloud {
+            let active = view.names.get(view.active).map_or("", String::as_str);
+            self.draw_cloud_profiles(ui, c, top, cloud, active, view.message.as_ref());
+            return;
+        }
         if let Some(public) = &view.public {
             self.draw_public_profiles(ui, c, top, public, view.message.as_ref());
             return;
@@ -1344,6 +1404,83 @@ impl ModMenu {
             let hit = Hit::Profile(ProfileHit::Server);
             self.zetten_button(ui, b, hit, z::Style::Secondary, (&label, Some(icon)));
         }
+    }
+
+    /// A aba "Nuvem": salvar o perfil em uso e a lista do que está na conta.
+    fn draw_cloud_profiles(
+        &mut self,
+        ui: &mut Ui,
+        c: Rect,
+        top: f32,
+        view: &CloudView,
+        active: &str,
+        message: Option<&(String, bool)>,
+    ) {
+        self.want_cloud_profiles();
+        let save = area(c.x, top, c.w, 30.0);
+        z::rounded(ui, save, z::RADIUS, z::SURFACE);
+        let ink = z::TEXT_MUTED;
+        z::icon(ui, art::ARROW_UP, save.x + 8.0, save.y + 10.0, 10.0, ink);
+        let room = save.w - 34.0 - 66.0;
+        let title = format!("Salvar \"{}\" na nuvem", pt(active));
+        let title = z::ellipsize(ui, &title, room);
+        z::text(ui, save.x + 24.0, save.y + 5.0, &title, z::TEXT);
+        let hint = "Mods, HUD e opções. Abre em qualquer PC, no Java e no Rust.";
+        let hint = z::ellipsize(ui, hint, room);
+        z::text(ui, save.x + 24.0, save.y + 17.0, &hint, z::TEXT_FAINT);
+        let button = area(save.x + save.w - 66.0, save.y + 6.0, 60.0, 18.0);
+        let hit = Hit::Profile(ProfileHit::CloudSave);
+        self.zetten_button(ui, button, hit, z::Style::Primary, ("Salvar", None));
+
+        let bottom = c.y + c.h - 10.0;
+        let list = area(c.x, top + 38.0, c.w, bottom - 14.0 - top - 38.0);
+        let entries = view.entries.as_deref().unwrap_or_default();
+        let step = LIST_ITEM_H + SETTING_GAP;
+        let content = (entries.len() as f32 * step - SETTING_GAP).max(0.0);
+        self.list_scroll.set_max(content - list.h);
+        let offset = self.list_scroll.offset();
+        self.set_clip(ui, Some(list));
+        for (i, (name, saved, asks)) in entries.iter().enumerate() {
+            let y = list.y + i as f32 * step - offset;
+            if y + LIST_ITEM_H < list.y || y > list.y + list.h {
+                continue;
+            }
+            let r = area(list.x, y, list.w - 6.0, LIST_ITEM_H);
+            let hit = Hit::Profile(ProfileHit::CloudPick(i));
+            let bin = Hit::Profile(ProfileHit::CloudDelete(i));
+            let over = self.is_hovered(hit);
+            let hover = self.fade(9, 64 + i, over);
+            let bg = z::lerp(z::SURFACE, z::SURFACE_HOVER, hover);
+            z::rounded(ui, r, z::RADIUS, bg);
+            let ink = if over { z::TEXT } else { z::TEXT_MUTED };
+            z::icon(ui, art::ARROW_DOWN, r.x + 8.0, r.y + 8.0, 10.0, ink);
+            let (detail, ink) = if *asks {
+                ("Clique de novo para apagar".to_owned(), z::DANGER)
+            } else {
+                (format!("Salvo em {saved}"), z::TEXT_FAINT)
+            };
+            let room = r.w - 62.0 - z::width(ui, &detail);
+            z::text_right(ui, r.x + r.w - 30.0, r.y + 9.0, &detail, ink);
+            let title = z::ellipsize(ui, name, room);
+            z::text(ui, r.x + 24.0, r.y + 9.0, &title, z::TEXT);
+            self.push(r, hit);
+            let lit = self.is_hovered(bin) || *asks;
+            let ink = if lit { z::DANGER } else { z::TEXT_FAINT };
+            z::icon(ui, art::TRASH, r.x + r.w - 20.0, r.y + 8.0, 10.0, ink);
+            self.push(area(r.x + r.w - 24.0, r.y + 4.0, 18.0, 18.0), bin);
+        }
+        self.set_clip(ui, None);
+        let track = area(list.x + list.w - 2.5, list.y, 2.5, list.h);
+        self.zetten_scrollbar(ui, track, self.list_scroll, content);
+        let (text, danger) = match message {
+            _ if view.busy => ("Conectando à nuvem...".to_owned(), false),
+            Some((text, danger)) => (pt(text).into_owned(), *danger),
+            None if entries.is_empty() => ("Nada salvo na nuvem ainda.".to_owned(), false),
+            None => ("Clique num perfil para baixar e usar.".to_owned(), false),
+        };
+        let ink = if danger { z::DANGER } else { z::TEXT_MUTED };
+        let text = z::ellipsize(ui, &text, c.w);
+        z::text(ui, c.x, bottom - 8.0, &text, ink);
     }
 
     /// A aba "Públicos": um código, a ordem e a lista de todo mundo.

@@ -1253,9 +1253,8 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
         "mods-hud" | "inventory-hud" | "mods-glass" => None,
         "peakstone-catalog" => Some(ModPage::Peakstone),
         "mods-hub" | "mods-menu" | "mods-menu-icons" | "mods-mixed" | "mods-hover"
-        | "mods-server" | "mods-sakura" | "mods-sidebar" | "mods-profiles" | "mods-public" => {
-            Some(ModPage::Mods)
-        }
+        | "mods-server" | "mods-sakura" | "mods-sidebar" | "mods-profiles" | "mods-public"
+        | "mods-nuvem" => Some(ModPage::Mods),
         section if section.starts_with("settings-") => Some(ModPage::Settings),
         later if later.starts_with("mods-menu-icons-") => Some(ModPage::Mods),
         "crosshair-editor" | "crosshair-settings" => Some(ModPage::Mod(
@@ -1408,6 +1407,14 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
         if wanted {
             config.set_enabled(info.id, true);
         }
+    }
+    // Onde o Hit Color pinta: 0 a 3, na ordem da lista.
+    if let Some(target) = std::env::var("ZETTEN_FOTO_ALVO")
+        .ok()
+        .and_then(|number| number.parse().ok())
+    {
+        let target = mako_mods::SettingValue::Choice(target);
+        config.set_value(mako_mods::HIT_COLOUR, "target", target);
     }
     if let Some(face) = photo_face() {
         for info in mako_mods::BUILTIN {
@@ -4976,6 +4983,17 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
                 }
             }
             Some("mods-profiles") => menu.show_profile_code_copied(mods),
+            Some("mods-nuvem") => {
+                let entry = |name: &str, updated| mako_auth::CloudProfile {
+                    name: name.into(),
+                    updated,
+                };
+                let list = vec![
+                    entry("pvp_limpo", 1_798_770_000_000),
+                    entry("bedwars", 1_798_500_000_000),
+                ];
+                menu.show_cloud_profiles(list, mods);
+            }
             Some("mods-public") => {
                 let entry = |code: &str, title: &str, uses| mako_auth::PublicProfile {
                     code: code.into(),
@@ -5625,6 +5643,14 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         renderer
             .gui_entities_mut()
             .gui_book(anchor, crate::app::ENCHANT_BOOK_SCALE, &pose);
+    }
+    let hit_preview = mod_scene
+        .as_ref()
+        .and_then(|(_, menu)| menu.as_ref()?.hit_preview());
+    if let Some(preview) = hit_preview {
+        let own = snapshot_player(Vec3::ZERO, 0.0, SkinModel::Classic, custom, textured);
+        preview.draw(renderer.gui_entities_mut(), &own);
+        renderer.set_hit_colour(preview.colour, preview.strength);
     }
     for (anchor, turn, scale) in dolls {
         let mut own = snapshot_player(Vec3::ZERO, 0.0, SkinModel::Classic, custom, textured);

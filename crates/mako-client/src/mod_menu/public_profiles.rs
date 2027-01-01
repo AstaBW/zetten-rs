@@ -85,9 +85,9 @@ fn problem(code: &str) -> String {
     }
 }
 
-/// O nome que cabe nos perfis daqui: sem acento nem símbolo.
-fn local_name(title: &str) -> String {
-    let plain = |c: char| match c {
+/// A letra sem acento.
+pub(super) fn plain(c: char) -> char {
+    match c {
         'á' | 'à' | 'â' | 'ã' => 'a',
         'é' | 'ê' => 'e',
         'í' => 'i',
@@ -101,7 +101,11 @@ fn local_name(title: &str) -> String {
         'Ú' => 'U',
         'Ç' => 'C',
         c => c,
-    };
+    }
+}
+
+/// O nome que cabe nos perfis daqui: sem acento nem símbolo.
+pub(super) fn local_name(title: &str) -> String {
     let kept: String = title
         .chars()
         .map(plain)
@@ -115,7 +119,7 @@ fn local_name(title: &str) -> String {
 }
 
 /// As linhas do options.txt da 1.8.9 que valem aqui.
-fn option_lines(text: &str) -> String {
+pub(super) fn option_lines(text: &str) -> String {
     let mut out = String::new();
     for line in text.lines() {
         let Some((key, value)) = line.split_once(':') else {

@@ -659,6 +659,14 @@ impl FogUniform {
         self
     }
 
+    /// Sem névoa, mas com a cor do dano de `other`.
+    pub(crate) fn clear_with_hit_of(other: &Self) -> Self {
+        Self {
+            hit: other.hit,
+            ..Self::disabled()
+        }
+    }
+
     pub fn exponential(color: [f32; 3], eye: Vec3, density: f32) -> Self {
         Self::new(color, eye, -1.0, density)
     }

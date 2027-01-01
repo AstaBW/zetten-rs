@@ -3883,6 +3883,9 @@ impl App {
         for event in changes.ui {
             self.hud.server_ui.handle(event, &self.lang);
         }
+        for &(at, id) in &changes.blocks {
+            self.stuck.block(&self.sim.player, at, id);
+        }
         for update in &changes.player {
             let p = &self.sim.player;
             let from = [p.x, p.y, p.z];
@@ -6602,6 +6605,8 @@ impl App {
     /// As contas do ZETTEN: ouve o launcher, troca de conta e mantém o rosto do cartão da tela inicial.
     fn poll_accounts(&mut self) {
         let away = self.in_game || self.net.is_some() || self.connecting.is_some();
+        let server = self.server.as_deref().filter(|_| self.in_game);
+        self.accounts.playing(server.unwrap_or_default());
         let session = self.options.session.as_ref();
         if let Some(signed) = self.accounts.poll(&self.options.name, session, away) {
             let text = format!("Agora você está jogando como {}", signed.name);
@@ -10973,6 +10978,8 @@ impl App {
             self.reap_saves();
         }
         self.settle_servers_over_game();
+        self.mod_menu
+            .set_cloud_account(self.online.cloud(), self.online.player());
         if self.mod_menu.poll_import(&mut self.mods) {
             self.menu.reload_servers();
         }
@@ -11473,6 +11480,7 @@ impl App {
             figures.set_old_look(false, old.armour_tint);
             figures.set_old_block(old.third_person_item);
         }
+        figures.set_hurt_paint(self.mods.visual.hurt_paint);
         hand.set_glint_tint(self.mods.visual.glint.tint);
         self.item_icons
             .set_shiny_potions(self.mods.visual.glint.shiny_potions);
@@ -11613,8 +11621,12 @@ impl App {
         gfx.renderer.set_outline(outline);
         gfx.renderer.set_hand_offset(self.mods.visual.hand_offset);
         gfx.renderer.set_outline_style(self.mods.visual.outline);
-        gfx.renderer
-            .set_hit_colour(self.mods.visual.hit_colour, self.mods.visual.hit_strength);
+        // Na página do Hit Color a prévia mostra a cor escolhida, mesmo com o mod desligado.
+        let (hit_colour, hit_strength) = self.mod_menu.hit_preview().map_or(
+            (self.mods.visual.hit_colour, self.mods.visual.hit_strength),
+            |preview| (preview.colour, preview.strength),
+        );
+        gfx.renderer.set_hit_colour(hit_colour, hit_strength);
         gfx.renderer
             .set_fullbright(self.mods.visual.fullbright, self.mods.visual.flat_light);
         gfx.renderer.set_motion_blur(
@@ -12149,6 +12161,9 @@ impl App {
             }
         }
         self.push_menu_dolls(&mut gui_models, &dolls);
+        if let Some(preview) = self.mod_menu.hit_preview() {
+            preview.draw(&mut gui_models, &self.still_own_instance());
+        }
         if self.hud.account_switch {
             let look = self.own_skin_look();
             self.hud
